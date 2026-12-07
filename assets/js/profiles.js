@@ -351,6 +351,8 @@
         '</div>' +
       '</section>' +
 
+      (App.ChatCore ? App.ChatCore.settingsHTML() : '') +
+
       '<section class="settings-block">' +
         '<h3>Backup &amp; restore <span class="backup-state ' + status.tone + '" id="backup-state">' + esc(status.label) + '</span></h3>' +
         '<div class="backup-warning">' +

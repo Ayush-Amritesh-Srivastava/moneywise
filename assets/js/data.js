@@ -49,7 +49,13 @@
     'switch-profile': function (el) { App.switchProfile(el.getAttribute('data-id')); },
     'rename-profile': function (el) { App.openRenameProfile(el.getAttribute('data-id')); },
     'delete-profile': function (el) { App.deleteProfile(el.getAttribute('data-id')); },
-    'pick-emoji': function (el) { App.pickEmoji(el); }
+    'pick-emoji': function (el) { App.pickEmoji(el); },
+    'toggle-chat': function () { if (App.Chat) App.Chat.toggle(); },
+    'close-chat': function () { if (App.Chat) App.Chat.close(); },
+    'clear-chat': function () { if (App.Chat) App.Chat.clear(); },
+    'save-ai': function () { if (App.ChatCore) App.ChatCore.saveFromSettings(); },
+    'test-ai': function () { if (App.ChatCore) App.ChatCore.testFromSettings(); },
+    'clear-ai': function () { if (App.ChatCore) App.ChatCore.removeKeys(); }
   };
 
   /* ---------------------------------------------------------
@@ -100,6 +106,7 @@
     else if (kind === 'profile') App.submitNewProfile(form);
     else if (kind === 'rename') App.submitRename(form);
     else if (kind === 'welcome') App.startFreshFromWelcome(form);
+    else if (kind === 'chat' && App.Chat) App.Chat.send(form.elements.message.value);
   }
 
   /* ---------------------------------------------------------
@@ -179,6 +186,8 @@
       App.navigate('goal');
     } else if (e.key === 't' || e.key === 'T') {
       App.toggleTheme();
+    } else if (e.key === 'c' || e.key === 'C') {
+      if (App.Chat) App.Chat.toggle();
     }
   }
 
@@ -218,7 +227,7 @@
     // Offline support / installable app. Optional: silently skip if unsupported.
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js?v=5').catch(function () { /* ignore */ });
+        navigator.serviceWorker.register('sw.js?v=6').catch(function () { /* ignore */ });
       });
     }
   }

@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/styles.css?v=5">
+  <link rel="stylesheet" href="assets/css/styles.css?v=6">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -52,6 +52,9 @@
     <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 2.5 5 13.5h5.5l-1 8L19 10.5h-5.5z"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.9l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.9-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.56 1.7 1.7 0 0 0-1.9.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.9 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.1 1.7 1.7 0 0 0-.34-1.9l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.9.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.9-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.9V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.6c0 4.4 3 7.9 7 9.4 4-1.5 7-5 7-9.4V6z"/><path d="m8.8 12.2 2.2 2.2 4.3-4.4"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.3c0 4-3.8 7.2-8.5 7.2-1 0-2-.15-2.9-.42L4 20l1.25-3.8A6.8 6.8 0 0 1 3.5 11.3C3.5 7.3 7.3 4 12 4s8.5 3.3 8.5 7.3z"/><path d="M8.3 11.3h.01M12 11.3h.01M15.7 11.3h.01"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 3.5 3.7 10.2l6.6 2.6 2.6 6.6z"/><path d="m10.3 12.8 10.2-9.3"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 14.5 14.5 9.5"/><path d="M7.2 17.8 5.9 19a3.8 3.8 0 0 1-5.4-5.4l3.1-3.1a3.8 3.8 0 0 1 5.4 0"/><path d="m16.8 6.2 1.3-1.3A3.8 3.8 0 0 1 23.5 10.3l-3.1 3.1a3.8 3.8 0 0 1-5.4 0"/></symbol>
   </svg>
 
   <div class="app">
@@ -104,6 +107,10 @@
 
         <div class="topbar-right">
           <span class="today-pill" id="today-pill"></span>
+          <button class="icon-btn chat-top-btn" id="chat-top-btn" data-action="toggle-chat" aria-label="Open the AI money coach" title="Ask the AI coach (C)">
+            <svg><use href="#i-chat"/></svg>
+            <span class="chat-top-dot" id="chat-top-dot" hidden></span>
+          </button>
           <button class="icon-btn" data-action="open-settings" aria-label="Settings and backup" title="Settings &amp; backup">
             <svg><use href="#i-gear"/></svg>
           </button>
@@ -343,16 +350,57 @@
     <svg><use href="#i-plus"/></svg>
   </button>
 
+  <!-- ============ AI MONEY COACH ============ -->
+  <button class="chat-fab" id="chat-fab" data-action="toggle-chat" aria-label="Open the AI money coach" aria-expanded="false" title="Ask the AI coach (C)">
+    <svg><use href="#i-chat"/></svg>
+    <span class="chat-fab-dot" id="chat-fab-dot" hidden></span>
+  </button>
+
+  <section class="chat-panel" id="chat-panel" role="dialog" aria-label="MoneyWise AI coach" aria-hidden="true" inert>
+    <header class="chat-head">
+      <span class="chat-logo"><svg><use href="#i-sparkles"/></svg></span>
+      <div class="chat-title">
+        <strong>MoneyWise Coach</strong>
+        <small id="chat-status">Groq → Gemini</small>
+      </div>
+      <div class="chat-head-actions">
+        <button class="chat-icon-btn" data-action="clear-chat" aria-label="Clear this conversation" title="Clear conversation">
+          <svg><use href="#i-trash"/></svg>
+        </button>
+        <button class="chat-icon-btn" data-action="close-chat" aria-label="Close the coach" title="Close">
+          <svg><use href="#i-x"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="chat-body" id="chat-body" role="log" aria-live="polite" aria-relevant="additions"></div>
+
+    <div class="chat-composer">
+      <form class="chat-form" data-form="chat">
+        <textarea id="chat-input" name="message" rows="1" maxlength="600" placeholder="Ask about your money, markets, books or rules…" aria-label="Message the money coach"></textarea>
+        <button type="submit" class="chat-send" id="chat-send" aria-label="Send message">
+          <svg><use href="#i-send"/></svg>
+        </button>
+      </form>
+      <p class="chat-foot">
+        <svg><use href="#i-lock"/></svg>
+        <span>Educational guidance, not investment advice. AI can make mistakes.</span>
+      </p>
+    </div>
+  </section>
+
   <div id="modal-root"></div>
   <div id="toast-root" class="toast-root" role="status" aria-live="polite"></div>
   <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
 
-  <script src="assets/js/store.js?v=5"></script>
-  <script src="assets/js/charts.js?v=5"></script>
-  <script src="assets/js/ui.js?v=5"></script>
-  <script src="assets/js/render.js?v=5"></script>
-  <script src="assets/js/actions.js?v=5"></script>
-  <script src="assets/js/profiles.js?v=5"></script>
-  <script src="assets/js/data.js?v=5"></script>
+  <script src="assets/js/store.js?v=6"></script>
+  <script src="assets/js/charts.js?v=6"></script>
+  <script src="assets/js/ui.js?v=6"></script>
+  <script src="assets/js/render.js?v=6"></script>
+  <script src="assets/js/actions.js?v=6"></script>
+  <script src="assets/js/profiles.js?v=6"></script>
+  <script src="assets/js/chat.js?v=6"></script>
+  <script src="assets/js/chat-ui.js?v=6"></script>
+  <script src="assets/js/data.js?v=6"></script>
 </body>
 </html>

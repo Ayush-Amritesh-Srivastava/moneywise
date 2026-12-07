@@ -1,0 +1,6 @@
+name = "moneywise-ai"
+main = "ai-proxy-worker.js"
+compatibility_date = "2025-06-01"
+
+# Optional: keep the Worker close to your users.
+# placement = { mode = "smart" }
