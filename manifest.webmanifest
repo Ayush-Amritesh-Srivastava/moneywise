@@ -1,0 +1,20 @@
+{
+  "name": "MoneyWise — Pocket money & savings tracker",
+  "short_name": "MoneyWise",
+  "description": "Track pocket money, understand spending and hit a savings goal. No account needed.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f6f2",
+  "theme_color": "#0a9d6c",
+  "categories": ["finance", "education", "productivity"],
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
