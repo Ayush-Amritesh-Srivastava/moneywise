@@ -261,10 +261,10 @@ The floating chat button (bottom-right on desktop, bottom-left on phones), the t
 
 ### How it answers
 
-1. **Included server first (recommended).** When the page is served by `server.js`, it checks `/api/health` on load. If the server has keys in `.env`, the chat header shows **Server · Groq → Gemini** and every question goes to `/api/chat`. Nothing is pasted on each device, and the keys never reach the browser.
+1. **Included server first (recommended).** When the page is served by `server.js`, it checks `/api/health` on load. If the server has keys in `.env`, the chat header shows **Server · Groq → Gemini** and every question goes to `/api/chat`. The Settings panel then shows a short **connected** note and a **Test connection** button — **there are no key fields to paste**, and the keys never reach the browser.
 2. **Shared proxy second (optional).** A Worker URL entered in Settings is tried next. It behaves like the server and keeps keys server-side.
-3. **Groq first (direct browser keys).** If no server or proxy is configured, the browser calls `llama-3.3-70b-versatile`; if that model fails, it retries with `llama-3.1-8b-instant`.
-4. **Gemini fallback.** If Groq is missing, rejected, rate-limited, timed out or unavailable, the app calls `gemini-2.5-flash`, then `gemini-2.0-flash`. For live-market questions Gemini is given Google Search grounding, and any sources are shown as clickable links under the answer.
+3. **Groq first (direct browser keys).** If no server or proxy is configured, the browser calls `openai/gpt-oss-120b`; if that model fails, it retries with `openai/gpt-oss-20b`.
+4. **Gemini fallback.** If Groq is missing, rejected, rate-limited, timed out or unavailable, the app calls `gemini-3.5-flash-lite`, then `gemini-3.6-flash`. **Live-market questions go to Gemini first**, because only it can use Google Search grounding; any sources appear as clickable links. Groq is the backup there.
 5. **Offline coach.** If every provider fails, or nothing is configured, the app answers from the student's own ledger using built-in rules and topic notes, and offers **Retry AI**.
 
 The request carries a compact snapshot of the **active profile only**: name, balance, income, spend, top categories, goal, budget, streak, and the five most recent entries. It never includes API keys, other profiles, backups, or browser data.
@@ -314,9 +314,11 @@ The browser detects the server automatically; there is no URL to type. GitHub Pa
 - **Independent devices:** keys, cache and chat history are local to each browser unless the shared server or proxy is used. One device going offline or exhausting a free-tier quota does not affect another device.
 - **No backend is required** for the core app. The server and proxy are optional AI infrastructure.
 
-### Per-device keys (static hosting)
+### Per-device keys (static hosting only)
 
-Use this on a static host, or when a device should use its own key instead of the shared server. When the included server is running, the same panel shows a green **Server · Groq → Gemini** note and the fields can stay empty.
+A page served by `server.js` never shows key fields: the Settings panel shows the connected status and a **Test connection** button instead. The fields below appear only on a static host (`file://`, GitHub Pages, or plain HTTP with no `/api/health`) or when the server has no keys yet.
+
+Use this mode when a device should use its own key instead of a shared server.
 
 **Settings → AI coach**
 
@@ -326,8 +328,8 @@ Use this on a static host, or when a device should use its own key instead of th
 | Gemini API key | Fallback provider with Search grounding. Get one at <https://aistudio.google.com/apikey>. |
 | Shared proxy URL | Optional Worker URL. When set, it is tried before browser keys. |
 | Save keys | Stores keys under `moneywise.ai.v1` on this device only. |
-| Test connection | Tests the shared server first (if present), then the proxy and any saved keys, and reports connected / rejected / busy. |
-| Remove keys | Deletes AI keys and the proxy URL from this browser after a confirmation. Server `.env` keys are not changed. |
+| Test connection | On a server page: checks the shared coach and reports connected / rejected / busy. On a static page: checks the proxy and any saved keys. |
+| Remove keys | Static hosting only. Deletes browser-saved AI keys and the proxy URL after a confirmation. Server `.env` keys are never changed. |
 
 Keys are held in a **separate `localStorage` entry**, are never written into the app state, and are **excluded from JSON backups**. The fields are password inputs.
 
@@ -565,7 +567,7 @@ Runtime:
 | **Google Fonts — Plus Jakarta Sans** | Brand and UI typeface |
 | **Intl.NumberFormat (`en-IN`)** | Indian rupee grouping and formatting |
 | **Hand-written SVG** | Icon sprite, donut, bar chart, sparkline, progress rings, heatmap |
-| **Groq API** (optional) | Primary AI chat provider (`llama-3.3-70b-versatile`, then `llama-3.1-8b-instant`) |
+| **Groq API** (optional) | Primary AI chat provider (`openai/gpt-oss-120b`, then `openai/gpt-oss-20b`) |
 | **Google Gemini API** (optional) | Fallback AI provider, including Google Search grounding for live questions |
 | **Node.js 18+ `http` / `fs`** (optional) | `server.js`: static hosting, `/api/chat` proxy, `.env` loader, queue, cache, rate limiting — no npm packages |
 | **Fetch API + AbortController** | AI requests, 18-second provider / 45-second server timeouts, cancellation |
@@ -655,7 +657,7 @@ GitHub Pages serves only static files, so pick one:
 
 ### Updating a deployed version
 
-The service worker is network-first, so a new deployment is picked up when online. If you make breaking asset changes, bump the `?v=` query strings in `index.html` and the cache name in `sw.js` (currently `moneywise-v12`) so old caches are discarded.
+The service worker is network-first, so a new deployment is picked up when online. If you make breaking asset changes, bump the `?v=` query strings in `index.html` and the cache name in `sw.js` (currently `moneywise-v13`) so old caches are discarded.
 
 ---
 
@@ -699,7 +701,9 @@ Verified on desktop (1280 px) and mobile (390 px):
 | 32 | Edit `.env` while the server runs | ✅ `/api/health` flips to configured within ~2 s; no restart |
 | 33 | Private files | ✅ `/.env`, `/server.js` and `/package.json` return `404` |
 | 34 | API validation and rate limit | ✅ Bad JSON `400`, `GET` `405`, `OPTIONS` `204`; with `AI_RATE_LIMIT=2`, the third request returns `429` |
-| 35 | Service worker and the API | ✅ `/api/*` bypasses the cache; v12 assets load after reload |
+| 35 | Service worker and the API | ✅ `/api/*` bypasses the cache; v13 assets load after reload |
+| 36 | Real keys in `.env`, server page | ✅ `openai/gpt-oss-120b` answer with live profile numbers; Settings shows only **Test connection**, no key fields |
+| 37 | Retired model handled | ✅ Groq 404 on an old model list no longer breaks the coach; current models answer or fall through to the next provider |
 
 The sample profile starts with **17 entries** across 36 days, a ₹2,000 goal 20 days out, and a ₹3,000 monthly budget. Achievements start at 6/12.
 

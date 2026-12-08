@@ -91,8 +91,8 @@ const CONFIG = {
   trustProxy: process.env.TRUST_PROXY === '1',
   groqKey: String(process.env.GROQ_API_KEY || '').trim(),
   geminiKey: String(process.env.GEMINI_API_KEY || '').trim(),
-  groqModels: listEnv('GROQ_MODELS', ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']),
-  geminiModels: listEnv('GEMINI_MODELS', ['gemini-2.5-flash', 'gemini-2.0-flash']),
+  groqModels: listEnv('GROQ_MODELS', ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']),
+  geminiModels: listEnv('GEMINI_MODELS', ['gemini-3.5-flash-lite', 'gemini-3.6-flash']),
   maxConcurrency: clamp(intEnv('AI_MAX_CONCURRENCY', 6), 1, 16),
   maxQueue: clamp(intEnv('AI_MAX_QUEUE', 120), 0, 500),
   rateLimit: clamp(intEnv('AI_RATE_LIMIT', 120), 0, 10000),
@@ -108,8 +108,8 @@ function applyRuntimeEnv() {
   CONFIG.trustProxy = process.env.TRUST_PROXY === '1';
   CONFIG.groqKey = String(process.env.GROQ_API_KEY || '').trim();
   CONFIG.geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  CONFIG.groqModels = listEnv('GROQ_MODELS', ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']);
-  CONFIG.geminiModels = listEnv('GEMINI_MODELS', ['gemini-2.5-flash', 'gemini-2.0-flash']);
+  CONFIG.groqModels = listEnv('GROQ_MODELS', ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+  CONFIG.geminiModels = listEnv('GEMINI_MODELS', ['gemini-3.5-flash-lite', 'gemini-3.6-flash']);
   CONFIG.maxConcurrency = clamp(intEnv('AI_MAX_CONCURRENCY', 6), 1, 16);
   CONFIG.maxQueue = clamp(intEnv('AI_MAX_QUEUE', 120), 0, 500);
   CONFIG.rateLimit = clamp(intEnv('AI_RATE_LIMIT', 120), 0, 10000);
@@ -377,7 +377,7 @@ async function callGroq(system, messages, maxTokens) {
   for (const model of CONFIG.groqModels) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const data = await fetchJSON('https://api.groq.com/openai/v1/chat/completions', {
+        const body = {
           model: model,
           messages: [{ role: 'system', content: system }].concat(messages.map(function (m) {
             return { role: m.role, content: m.content };
@@ -386,7 +386,12 @@ async function callGroq(system, messages, maxTokens) {
           top_p: 0.9,
           max_tokens: maxTokens,
           stream: false
-        }, {
+        };
+        // gpt-oss spends part of the budget on hidden reasoning; keep it short
+        // so the visible answer is not cut off.
+        if (model.indexOf('gpt-oss') !== -1) body.reasoning_effort = 'low';
+
+        const data = await fetchJSON('https://api.groq.com/openai/v1/chat/completions', body, {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer ' + CONFIG.groqKey
         });
@@ -444,8 +449,11 @@ async function callGemini(system, messages, live, maxTokens) {
       }
     };
     if (live) body.tools = [{ google_search: {} }];
+    // Gemini 3 models use part of the budget for hidden thinking. Ask for none,
+    // and drop the hint (then grounding) if the model rejects it.
+    body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
 
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         let data;
         const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
@@ -455,9 +463,11 @@ async function callGemini(system, messages, live, maxTokens) {
         try {
           data = await fetchJSON(url, body, headers);
         } catch (err) {
-          // Some keys/models accept Search grounding but some do not. Retry
-          // the same model without the tool rather than failing the answer.
-          if (live && err.status === 400) {
+          if (err.status !== 400) throw err;
+          if (body.generationConfig.thinkingConfig) {
+            delete body.generationConfig.thinkingConfig;
+            data = await fetchJSON(url, body, headers);
+          } else if (live && body.tools) {
             delete body.tools;
             data = await fetchJSON(url, body, headers);
           } else {
@@ -523,25 +533,28 @@ async function generate(request) {
   const errors = [];
   let result = null;
 
-  if (CONFIG.groqKey && nowMs() >= cooldown.groq) {
-    try {
-      result = await callGroq(request.system, request.messages, request.maxTokens);
-    } catch (err) {
-      errors.push('groq ' + safeProviderCode(err));
-      log('Groq failed: ' + safeProviderCode(err) + ' — ' + String(err.message || '').slice(0, 160));
-    }
-  }
+  // Live prices need the web: Gemini Search goes first there, Groq otherwise.
+  const order = request.live ? ['gemini', 'groq'] : ['groq', 'gemini'];
 
-  if (!result && CONFIG.geminiKey && nowMs() >= cooldown.gemini) {
-    try {
-      result = await callGemini(request.system, request.messages, request.live, request.maxTokens);
-    } catch (err) {
-      errors.push('gemini ' + safeProviderCode(err));
-      log('Gemini failed: ' + safeProviderCode(err) + ' — ' + String(err.message || '').slice(0, 160));
+  for (const provider of order) {
+    if (provider === 'groq' && CONFIG.groqKey && nowMs() >= cooldown.groq) {
+      try {
+        result = await callGroq(request.system, request.messages, request.maxTokens);
+      } catch (err) {
+        errors.push('groq ' + safeProviderCode(err));
+        log('Groq failed: ' + safeProviderCode(err) + ' — ' + String(err.message || '').slice(0, 160));
+      }
     }
+    if (provider === 'gemini' && !result && CONFIG.geminiKey && nowMs() >= cooldown.gemini) {
+      try {
+        result = await callGemini(request.system, request.messages, request.live, request.maxTokens);
+      } catch (err) {
+        errors.push('gemini ' + safeProviderCode(err));
+        log('Gemini failed: ' + safeProviderCode(err) + ' — ' + String(err.message || '').slice(0, 160));
+      }
+    }
+    if (result) return result;
   }
-
-  if (result) return result;
 
   if (!CONFIG.groqKey && !CONFIG.geminiKey) {
     const error = new AppError(503, 'AI is not configured on this server. Add GROQ_API_KEY or GEMINI_API_KEY to .env and restart.');

@@ -227,7 +227,7 @@
     // Offline support / installable app. Optional: silently skip if unsupported.
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js?v=12').catch(function () { /* ignore */ });
+        navigator.serviceWorker.register('sw.js?v=13').catch(function () { /* ignore */ });
       });
     }
   }

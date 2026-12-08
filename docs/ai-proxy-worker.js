@@ -19,8 +19,8 @@
  * Then paste the Worker URL into MoneyWise → Settings → AI coach → Shared proxy.
  */
 
-const GROQ_MODELS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash'];
 const TIMEOUT_MS = 18000;
 const MAX_BODY_BYTES = 96 * 1024;
 
@@ -69,14 +69,14 @@ async function groq(env, system, messages, maxTokens) {
   if (!env.GROQ_API_KEY) return null;
   let last = null;
   for (const model of GROQ_MODELS) {
-    const res = await post('https://api.groq.com/openai/v1/chat/completions', {
+    const res = await post('https://api.groq.com/openai/v1/chat/completions', Object.assign({
       model: model,
       messages: [{ role: 'system', content: system }].concat(messages),
       temperature: 0.55,
       top_p: 0.9,
       max_tokens: maxTokens,
       stream: false
-    }, {
+    }, model.indexOf('gpt-oss') !== -1 ? { reasoning_effort: 'low' } : {}), {
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + env.GROQ_API_KEY
     });
@@ -105,7 +105,7 @@ async function gemini(env, system, messages, live, maxTokens) {
       contents: messages.map(function (m) {
         return { role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] };
       }),
-      generationConfig: { temperature: 0.55, topP: 0.9, maxOutputTokens: maxTokens }
+      generationConfig: { temperature: 0.55, topP: 0.9, maxOutputTokens: maxTokens, thinkingConfig: { thinkingBudget: 0 } }
     };
     if (live) body.tools = [{ google_search: {} }];
 
@@ -115,6 +115,14 @@ async function gemini(env, system, messages, live, maxTokens) {
       { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }
     );
 
+    if (!res.ok && res.status === 400) {
+      delete body.generationConfig.thinkingConfig;
+      res = await post(
+        'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
+        body,
+        { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }
+      );
+    }
     if (!res.ok && live && res.status === 400) {
       delete body.tools;
       res = await post(

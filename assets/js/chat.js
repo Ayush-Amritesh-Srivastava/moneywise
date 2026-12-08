@@ -12,8 +12,8 @@
 
   const AI_KEY = 'moneywise.ai.v1';
   const CACHE_KEY = 'moneywise.chat.cache.v1';
-  const GROQ_MODELS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
-  const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+  const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash'];
   const TIMEOUT_MS = 18000;
   const SERVER_TIMEOUT_MS = 45000;
   const TEST_TIMEOUT_MS = 12000;
@@ -213,16 +213,31 @@
   function settingsHTML() {
     const c = getConfig();
     const st = configStatus();
-    const serverNote = serverReady
-      ? '<div class="ai-server-note">' + App.ic('check') + '<span><strong>' + esc(st.label) + '</strong> — this page is already connected to its server. Every device on this URL gets AI answers from the server-side <code>.env</code> keys, so you can leave the fields below empty.</span></div>'
-      : '';
-    const hintHTML = serverReady
-      ? 'The server already has its own keys. <strong>Remove keys</strong> clears only keys and a proxy saved in this browser; the server’s <code>.env</code> is not changed.'
-      : 'Anyone using this browser can use these keys. For a public app, run the included <code>server.js</code> with a <code>.env</code> file (or use the shared proxy) so the keys stay on the server. Get keys at <a class="ai-key-link" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com</a> and <a class="ai-key-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>.';
+
+    // Connected to the shared server: no key fields at all. The server owns the
+    // keys, so every visitor simply uses the coach.
+    if (serverReady) {
+      return (
+        '<section class="settings-block ai-settings">' +
+          '<h3>AI coach <span class="backup-state ' + st.tone + '" id="ai-state">' + esc(st.label) + '</span></h3>' +
+          '<div class="ai-server-note">' + App.ic('check') + '<span><strong>' + esc(st.label) + '</strong> — connected to the shared coach. Every device that opens this link uses the server’s keys, so there is nothing to paste or set up here.</span></div>' +
+          '<div class="setting-copy">' +
+            '<strong>Groq first, Gemini fallback</strong>' +
+            '<small>Questions from all devices are queued, de-duplicated and cached by the server. Live market questions use Gemini Search when it is available.</small>' +
+          '</div>' +
+          '<div class="settings-actions">' +
+            '<button class="btn ghost sm" data-action="test-ai">' + App.ic('bolt') + 'Test connection</button>' +
+          '</div>' +
+          '<p class="settings-hint ai-test-line" id="ai-test-result">' + esc(testState.text || 'The coach is ready. No key is needed in this browser.') + '</p>' +
+          '<p class="settings-hint">' + App.ic('alert') + '<span>AI answers are educational guidance, not investment advice. Live prices depend on provider availability.</span></p>' +
+        '</section>'
+      );
+    }
+
+    const hintHTML = 'Anyone using this browser can use these keys. For a public app, run the included <code>server.js</code> with a <code>.env</code> file (or use the shared proxy) so the keys stay on the server. Get keys at <a class="ai-key-link" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com</a> and <a class="ai-key-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>.';
     return (
       '<section class="settings-block ai-settings">' +
         '<h3>AI coach <span class="backup-state ' + st.tone + '" id="ai-state">' + esc(st.label) + '</span></h3>' +
-        serverNote +
         '<div class="setting-copy">' +
           '<strong>Groq first, Gemini fallback</strong>' +
           '<small>' + esc(st.detail) + ' Live market questions use Gemini Search when it is available.</small>' +
@@ -238,15 +253,15 @@
           '</label>' +
         '</div>' +
         '<label class="field ai-proxy-field">' +
-          '<span>Shared proxy URL <small>optional — for a public site without this server</small></span>' +
+          '<span>Shared proxy URL <small>optional — for a public site without a server</small></span>' +
           '<input id="ai-proxy-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://moneywise-ai.example.workers.dev" value="' + esc(c.proxy) + '">' +
         '</label>' +
         '<div class="settings-actions">' +
           '<button class="btn primary sm" data-action="save-ai">' + App.ic('check') + 'Save keys</button>' +
           '<button class="btn ghost sm" data-action="test-ai">' + App.ic('bolt') + 'Test connection</button>' +
-          '<button class="btn danger-ghost sm" data-action="clear-ai">' + App.ic('trash') + (serverReady ? 'Remove local keys' : 'Remove keys') + '</button>' +
+          '<button class="btn danger-ghost sm" data-action="clear-ai">' + App.ic('trash') + 'Remove keys</button>' +
         '</div>' +
-        '<p class="settings-hint ai-test-line" id="ai-test-result">' + esc(testState.text || (serverReady ? 'The server already has the keys; these fields can stay empty.' : 'Keys stay on this device and are never included in JSON backups.')) + '</p>' +
+        '<p class="settings-hint ai-test-line" id="ai-test-result">' + esc(testState.text || 'Keys stay on this device and are never included in JSON backups.') + '</p>' +
         '<p class="settings-hint">' + App.ic('alert') + '<span>' + hintHTML + '</span></p>' +
       '</section>'
     );
@@ -275,6 +290,11 @@
     const st = configStatus();
     chip.textContent = st.label;
     chip.className = 'backup-state ' + st.tone;
+    // A settings modal opened before the server check finished still shows the
+    // old key fields. Swap it for the clean server panel without losing state.
+    if (serverReady && !testState.running && document.getElementById('ai-groq-key') && typeof App.openSettings === 'function') {
+      App.openSettings();
+    }
   }
 
   function saveFromSettings(opts) {
@@ -364,7 +384,8 @@
 
   async function testFromSettings() {
     if (testState.running) return;
-    const config = saveFromSettings({ silent: true });
+    const hasFields = !!document.getElementById('ai-groq-key');
+    const config = hasFields ? saveFromSettings({ silent: true }) : getConfig();
     if (!config) return;
     if (!config.proxy && !hasKeys(config) && !serverReady) {
       const ready = await detectServer(true);
@@ -384,7 +405,7 @@
       if (serverReady) {
         try {
           const pinged = await pingServer();
-          results.push('Server connected (' + pinged.provider + ')');
+          results.push('Server connected (' + pinged.provider.replace(/^Server · /, '') + ')');
         } catch (err) {
           results.push('Server ' + shortError(err));
           if (err.code === 'not_configured') serverReady = false;
@@ -483,6 +504,7 @@
       max_tokens: o.maxTokens || 850,
       stream: false
     };
+    if (model.indexOf('gpt-oss') !== -1) body.reasoning_effort = 'low';
     const data = await postJSON('https://api.groq.com/openai/v1/chat/completions', body, {
       timeout: o.timeout || TIMEOUT_MS,
       headers: {
@@ -525,33 +547,33 @@
       }
     };
     if (live) body.tools = [{ google_search: {} }];
+    // Gemini 3 models spend part of the budget on internal reasoning. Ask for
+    // none unless the model rejects the hint.
+    body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
 
-    let data;
-    try {
-      data = await postJSON(
-        'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
-        body,
-        {
-          timeout: o.timeout || TIMEOUT_MS,
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.gemini }
-        }
-      );
-    } catch (err) {
-      // Some models/keys do not allow Search grounding. Retry the same model without it.
-      if (live && err.status === 400) {
-        delete body.tools;
-        data = await postJSON(
-          'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
-          body,
-          {
-            timeout: o.timeout || TIMEOUT_MS,
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.gemini }
-          }
-        );
-      } else {
-        throw err;
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
+      encodeURIComponent(model) + ':generateContent';
+    const options = {
+      timeout: o.timeout || TIMEOUT_MS,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.gemini }
+    };
+
+    let data = null;
+    let lastTry = null;
+    for (let attempt = 0; attempt < 3 && !data; attempt++) {
+      try {
+        data = await postJSON(url, body, options);
+      } catch (err) {
+        lastTry = err;
+        if (err.status !== 400) throw err;
+        // Drop one optional field at a time instead of failing the answer:
+        // the thinking hint first, then Search grounding.
+        if (body.generationConfig.thinkingConfig) delete body.generationConfig.thinkingConfig;
+        else if (live && body.tools) delete body.tools;
+        else throw err;
       }
     }
+    if (!data) throw lastTry || new AIError('Gemini failed.', 0, 'http');
 
     const candidate = data && data.candidates && data.candidates[0];
     const text = candidate && candidate.content && Array.isArray(candidate.content.parts)
@@ -829,13 +851,18 @@
     }
 
     const now = Date.now();
-    // Groq answers first (the requested order). Gemini is the fallback and
-    // adds Search grounding for live market questions.
+    // Groq answers first for ordinary questions. For live-market questions
+    // Gemini goes first because only it can search the web; Groq is the backup.
     const order = [];
     const geminiReady = !!config.gemini && now >= cooldown.gemini;
     const groqReady = !!config.groq && now >= cooldown.groq;
-    if (groqReady) order.push('groq');
-    if (geminiReady) order.push('gemini');
+    if (live) {
+      if (geminiReady) order.push('gemini');
+      if (groqReady) order.push('groq');
+    } else {
+      if (groqReady) order.push('groq');
+      if (geminiReady) order.push('gemini');
+    }
 
     for (let i = 0; i < order.length; i++) {
       const provider = order[i];
