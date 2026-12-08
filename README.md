@@ -305,6 +305,7 @@ The browser detects the server automatically; there is no URL to type. GitHub Pa
 ### Reliability and multi-device behaviour
 
 - **Timeouts:** 18 seconds for direct provider calls, 45 seconds for the shared server (which may be queuing), all with `AbortController`.
+- **Live server re-check:** an open page re-checks `/api/health` before a question (at most once every 30 seconds), so keys pasted into `.env` start working without a reload. **Test connection** also re-checks.
 - **Deduplication on both sides:** the browser reuses an in-flight request; the server collapses identical in-flight questions across devices.
 - **Retry for a busy server:** a full queue returns `busy` with `Retry-After`; the client waits once (up to 5 seconds) and retries before offering the offline answer.
 - **Short cooldowns:** a rejected key is paused for 10 minutes, a rate limit for 1 minute, so every message does not hammer a failing provider.
@@ -654,7 +655,7 @@ GitHub Pages serves only static files, so pick one:
 
 ### Updating a deployed version
 
-The service worker is network-first, so a new deployment is picked up when online. If you make breaking asset changes, bump the `?v=` query strings in `index.html` and the cache name in `sw.js` (currently `moneywise-v11`) so old caches are discarded.
+The service worker is network-first, so a new deployment is picked up when online. If you make breaking asset changes, bump the `?v=` query strings in `index.html` and the cache name in `sw.js` (currently `moneywise-v12`) so old caches are discarded.
 
 ---
 
@@ -698,7 +699,7 @@ Verified on desktop (1280 px) and mobile (390 px):
 | 32 | Edit `.env` while the server runs | ✅ `/api/health` flips to configured within ~2 s; no restart |
 | 33 | Private files | ✅ `/.env`, `/server.js` and `/package.json` return `404` |
 | 34 | API validation and rate limit | ✅ Bad JSON `400`, `GET` `405`, `OPTIONS` `204`; with `AI_RATE_LIMIT=2`, the third request returns `429` |
-| 35 | Service worker and the API | ✅ `/api/*` bypasses the cache; v11 assets load after reload |
+| 35 | Service worker and the API | ✅ `/api/*` bypasses the cache; v12 assets load after reload |
 
 The sample profile starts with **17 entries** across 36 days, a ₹2,000 goal 20 days out, and a ₹3,000 monthly budget. Achievements start at 6/12.
 

@@ -198,6 +198,15 @@
     return serverPromise;
   }
 
+  let lastServerCheck = 0;
+  function ensureServer() {
+    if (serverReady) return Promise.resolve(true);
+    if (!canUseServer()) return Promise.resolve(false);
+    if (Date.now() - lastServerCheck < 30000) return Promise.resolve(false);
+    lastServerCheck = Date.now();
+    return detectServer(true);
+  }
+
   /* ---------------------------------------------------------
      Settings block
      --------------------------------------------------------- */
@@ -358,8 +367,11 @@
     const config = saveFromSettings({ silent: true });
     if (!config) return;
     if (!config.proxy && !hasKeys(config) && !serverReady) {
-      setSettingsResult('Add a Groq key, a Gemini key, a shared proxy URL, or start the included server first.', 'bad');
-      return;
+      const ready = await detectServer(true);
+      if (!ready) {
+        setSettingsResult('Add a Groq key, a Gemini key, a shared proxy URL, or start the included server first.', 'bad');
+        return;
+      }
     }
 
     testState.running = true;
@@ -772,6 +784,10 @@
     if (hit) return hit;
 
     const errors = [];
+
+    // If the user pasted keys into .env after this page loaded, pick them up
+    // before answering instead of waiting for a reload.
+    if (!serverReady) await ensureServer();
 
     // Best option for a shared deployment: this same server holds the keys in
     // .env, so every device gets AI answers without saving anything locally.
