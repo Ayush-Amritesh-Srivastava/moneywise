@@ -1,8 +1,8 @@
 # MoneyWise
 
-**A pocket money & savings tracker built for students — no account, no server, no tracking.**
+**A pocket money & savings tracker built for students — no account, no tracking, and an optional shared AI server.**
 
-MoneyWise turns the money already moving through a student's life into a clear picture: what came in, what went out, where it went, and exactly how much to set aside each day to reach a savings goal. It runs entirely in the browser and stores everything in `localStorage`.
+MoneyWise turns the money already moving through a student's life into a clear picture: what came in, what went out, where it went, and exactly how much to set aside each day to reach a savings goal. The tracker runs entirely in the browser and stores everything in `localStorage`; the optional Node server only proxies AI questions so every device can share one key set.
 
 ![MoneyWise dashboard](docs/screenshots/desktop-overview.jpg)
 
@@ -10,7 +10,7 @@ MoneyWise turns the money already moving through a student's life into a clear p
 
 ## Submission links
 
-> Replace these two placeholders after publishing (see [Deploy to GitHub Pages](#deploy-to-github-pages)).
+> Replace these three placeholders after publishing (see [Deploy to GitHub Pages](#deploy-to-github-pages) or the Render option under [AI money coach](#ai-money-coach)).
 
 - **Live app:** `https://YOUR-USERNAME.github.io/moneywise/`
 - **Source code:** `https://github.com/YOUR-USERNAME/moneywise`
@@ -57,22 +57,46 @@ The sample profile, **Kabir**, is deliberately built to match the assignment's w
 
 ## Quick start
 
-No install, no build step, no dependencies to download.
+No build step and no npm dependencies.
 
-1. Download or clone the folder.
-2. Open `index.html` in a modern browser (Chrome, Edge, Firefox, Safari).
-3. On first run, choose **Start fresh** or **Add sample profile**.
+### Option A — Node server (recommended: every device shares the AI coach)
 
-For the full experience (installable app + offline cache), serve the folder over HTTP:
+Requires Node.js 18 or newer.
 
 ```bash
 cd "MONEY WISELY"
+npm start                 # same as: node server.js
+```
+
+Open <http://localhost:8080>. The terminal also prints a **Network** address that phones on the same Wi-Fi can open.
+
+To switch the AI coach on, create `.env` from the example and paste your keys:
+
+```bash
+copy .env.example .env        # Windows
+cp .env.example .env          # macOS / Linux
+```
+
+```dotenv
+GROQ_API_KEY=gsk_...
+GEMINI_API_KEY=AIza...
+```
+
+The server watches `.env` and applies new keys within about two seconds — **no restart needed**. The API keys stay in the server process and are never sent to the browser. Every device that opens the same URL gets AI answers automatically, including phones on the LAN and a deployed instance.
+
+If you do not add keys, the app still works and the coach answers from the student's own numbers using its built-in offline rules.
+
+### Option B — static hosting only
+
+Open `index.html` directly, or serve the folder with any static server:
+
+```bash
 python -m http.server 8080
 ```
 
-Then open <http://localhost:8080>.
+This is enough for every mandatory feature and for the AI coach with **per-device keys** or a **shared Worker proxy**. A static host such as GitHub Pages cannot run `server.js`, so use one of those two options there.
 
-**Optional — enable the AI coach:** open **Settings → AI coach** (gear icon) and paste a Groq key, a Gemini key, or both. Groq answers first and Gemini takes over if Groq fails. With no key, the coach still answers from your own numbers using its built-in offline rules. For a public deployment where every visitor should share one key set, deploy the optional proxy in [`docs/ai-proxy-worker.js`](docs/ai-proxy-worker.js) — see [AI money coach](#ai-money-coach).
+**Optional — enable the AI coach in a static deployment:** open **Settings → AI coach** (gear icon) and paste a Groq key, a Gemini key, or both. Groq answers first and Gemini takes over if Groq fails. For a public deployment where every visitor should share one key set, either deploy this whole folder on Render (Option A) or deploy the optional Worker in [`docs/ai-proxy-worker.js`](docs/ai-proxy-worker.js) — see [AI money coach](#ai-money-coach).
 
 > **Important:** `localStorage` is tied to the exact origin. Data saved at `file:///.../index.html` does **not** appear at `http://localhost:8080` or on the published GitHub Pages site. Pick one URL and stay on it. Use the JSON backup to move between them.
 
@@ -237,25 +261,61 @@ The floating chat button (bottom-right on desktop, bottom-left on phones), the t
 
 ### How it answers
 
-1. **Shared proxy first (if configured).** A server-side proxy lets every visitor and device use the coach without seeing keys. This is the recommended mode for a public site.
-2. **Groq first.** The browser calls `llama-3.3-70b-versatile`; if that model fails, it retries with `llama-3.1-8b-instant`.
-3. **Gemini fallback.** If Groq is missing, rejected, rate-limited, timed out or unavailable, the app calls `gemini-2.5-flash`, then `gemini-2.0-flash`. For live-market questions Gemini is given Google Search grounding, and any sources are shown as clickable links under the answer.
-4. **Offline coach.** If every provider fails, or no key is configured, the app answers from the student's own ledger using built-in rules and topic notes, and offers **Retry AI**.
+1. **Included server first (recommended).** When the page is served by `server.js`, it checks `/api/health` on load. If the server has keys in `.env`, the chat header shows **Server · Groq → Gemini** and every question goes to `/api/chat`. Nothing is pasted on each device, and the keys never reach the browser.
+2. **Shared proxy second (optional).** A Worker URL entered in Settings is tried next. It behaves like the server and keeps keys server-side.
+3. **Groq first (direct browser keys).** If no server or proxy is configured, the browser calls `llama-3.3-70b-versatile`; if that model fails, it retries with `llama-3.1-8b-instant`.
+4. **Gemini fallback.** If Groq is missing, rejected, rate-limited, timed out or unavailable, the app calls `gemini-2.5-flash`, then `gemini-2.0-flash`. For live-market questions Gemini is given Google Search grounding, and any sources are shown as clickable links under the answer.
+5. **Offline coach.** If every provider fails, or nothing is configured, the app answers from the student's own ledger using built-in rules and topic notes, and offers **Retry AI**.
 
 The request carries a compact snapshot of the **active profile only**: name, balance, income, spend, top categories, goal, budget, streak, and the five most recent entries. It never includes API keys, other profiles, backups, or browser data.
 
+### Shared server mode (recommended for many devices)
+
+This is the mode built for the brief's "works on laptop and phone, no login" requirement. One running instance serves the app **and** the AI, so a classroom, a family, or a public link all share the same server-side keys.
+
+```bash
+npm start
+```
+
+The server:
+
+- serves the static app and exposes `GET /api/health` and `POST /api/chat`;
+- reads `GROQ_API_KEY` and `GEMINI_API_KEY` from `.env` or the hosting provider's environment;
+- **watches `.env`** and reloads keys within about two seconds, clearing stale answers and cooldowns;
+- **queues bursts** instead of failing: 6 requests run at once and up to 120 wait (`AI_MAX_CONCURRENCY`, `AI_MAX_QUEUE`);
+- **deduplicates identical questions** with single-flight, so 30 students asking "What is a SIP?" cause one upstream call, not 30;
+- **caches answers** for 24 hours (15 minutes for live-market questions), so repeat questions are instant and free;
+- **rate-limits per IP** (120 requests/minute by default) and returns friendly JSON with `Retry-After`;
+- **retries busy requests once** on the client before falling back to the offline coach;
+- **never logs keys or answers** — only provider, model, latency and IP;
+- **refuses to serve** `.env`, `server.js`, `package.json`, or any dotfile.
+
+The browser detects the server automatically; there is no URL to type. GitHub Pages is recognized as static, so the probe is skipped there and the app uses the proxy, per-device keys, or the offline coach instead.
+
+#### Deploy the whole app on Render
+
+[`render.yaml`](render.yaml) is a ready blueprint. Push the repository to GitHub, then in Render choose **New → Blueprint**, pick the repo, and paste `GROQ_API_KEY` and `GEMINI_API_KEY` when prompted. The app and API share one HTTPS URL, so every device works with no setup. `TRUST_PROXY=1` is already set so rate limits use the real visitor IP.
+
+> Render's free plan sleeps after inactivity. The first visit may take ~30 seconds to wake; the 45-second AI timeout covers it. A paid instance avoids the cold start.
+
+#### Phones on the same Wi-Fi
+
+`npm start` prints a **Network** address such as `http://192.168.1.20:8080`. Open that on a phone and the same server-side AI is used. On Windows, allow Node through the firewall when prompted.
+
 ### Reliability and multi-device behaviour
 
-- **18-second timeouts** and `AbortController` prevent a stuck request from freezing the chat.
-- **Deduplication:** sending the same question twice while it is still in flight reuses the one request.
+- **Timeouts:** 18 seconds for direct provider calls, 45 seconds for the shared server (which may be queuing), all with `AbortController`.
+- **Deduplication on both sides:** the browser reuses an in-flight request; the server collapses identical in-flight questions across devices.
+- **Retry for a busy server:** a full queue returns `busy` with `Retry-After`; the client waits once (up to 5 seconds) and retries before offering the offline answer.
 - **Short cooldowns:** a rejected key is paused for 10 minutes, a rate limit for 1 minute, so every message does not hammer a failing provider.
 - **Response cache:** general answers are cached for 24 hours and live answers for 15 minutes, keyed by the question, live mode, and the profile snapshot. A cached reply is labelled *cached*.
 - **Per-profile history:** the last 40 messages are stored under `moneywise.chat.v1`, separate from entries, so switching profiles switches the conversation.
-- **Independent devices:** keys, cache and chat history are local to each browser. One device going offline or exhausting a free-tier quota does not affect another device.
-- **Shared proxy:** for a classroom or public link, deploy the Worker once and every device uses the same server-side keys, which avoids "each visitor must bring a key" and keeps keys out of the browser entirely.
-- **No backend is required** for the app itself. The proxy is optional and only needed for the shared-key mode.
+- **Independent devices:** keys, cache and chat history are local to each browser unless the shared server or proxy is used. One device going offline or exhausting a free-tier quota does not affect another device.
+- **No backend is required** for the core app. The server and proxy are optional AI infrastructure.
 
-### Setting up keys on one device
+### Per-device keys (static hosting)
+
+Use this on a static host, or when a device should use its own key instead of the shared server. When the included server is running, the same panel shows a green **Server · Groq → Gemini** note and the fields can stay empty.
 
 **Settings → AI coach**
 
@@ -265,14 +325,14 @@ The request carries a compact snapshot of the **active profile only**: name, bal
 | Gemini API key | Fallback provider with Search grounding. Get one at <https://aistudio.google.com/apikey>. |
 | Shared proxy URL | Optional Worker URL. When set, it is tried before browser keys. |
 | Save keys | Stores keys under `moneywise.ai.v1` on this device only. |
-| Test connection | Sends a tiny "ping" to each configured provider and reports connected / rejected / rate-limited. |
-| Remove keys | Deletes all AI keys and the proxy URL after a confirmation. |
+| Test connection | Tests the shared server first (if present), then the proxy and any saved keys, and reports connected / rejected / busy. |
+| Remove keys | Deletes AI keys and the proxy URL from this browser after a confirmation. Server `.env` keys are not changed. |
 
 Keys are held in a **separate `localStorage` entry**, are never written into the app state, and are **excluded from JSON backups**. The fields are password inputs.
 
-### Deploying the shared proxy (optional)
+### Worker proxy for a static site (optional)
 
-The repository includes [`docs/ai-proxy-worker.js`](docs/ai-proxy-worker.js), a dependency-free Cloudflare Worker:
+If you must stay on GitHub Pages (static hosting), the repository includes [`docs/ai-proxy-worker.js`](docs/ai-proxy-worker.js), a dependency-free Cloudflare Worker:
 
 ```bash
 npm install -g wrangler
@@ -284,17 +344,18 @@ wrangler secret put ALLOWED_ORIGIN     # e.g. https://YOUR-USERNAME.github.io
 wrangler deploy
 ```
 
-Copy the deployed `https://…workers.dev` URL into **Settings → AI coach → Shared proxy URL**, save, and press **Test connection**. The Worker accepts `POST { system, messages, live, maxTokens }` and returns `{ answer, provider, model, sources }`. It tries Groq, then Gemini, allows CORS only for `ALLOWED_ORIGIN`, caps request size, and never logs keys.
+Copy the deployed `https://…workers.dev` URL into **Settings → AI coach → Shared proxy URL**, save, and press **Test connection**. The Worker accepts `POST { system, messages, live, maxTokens }` and returns `{ answer, provider, model, sources }`. It tries Groq, then Gemini, allows CORS only for `ALLOWED_ORIGIN`, caps request size, and never logs keys. [`docs/wrangler.toml`](docs/wrangler.toml) holds the deploy config.
 
-> Why not hard-code keys in the repo? Any key in a public GitHub repository is compromised immediately, and a browser-side key is visible to every visitor. Settings or a server-side proxy are the only safe options.
+> Why not hard-code keys in the repo? Any key in a public GitHub repository is compromised immediately, and a browser-side key is visible to every visitor. The `.env` file (gitignored), Render environment variables, or a server-side proxy are the only safe options.
 
 ### Limits worth stating in the video
 
 - AI answers can be wrong; the footer says **"Educational guidance, not investment advice."**
 - Live prices depend on Google Search grounding and the Gemini quota. Without it, the coach says it cannot verify live figures instead of inventing them.
-- Free API tiers have rate limits. The proxy, cache, cooldown and offline fallback keep the app usable when they are hit.
-- Model names are current at build time; the provider lists are defined at the top of `assets/js/chat.js` if a model is retired.
-- Direct browser calls work best over `http(s)`. Opening `index.html` via `file://` still gives the full app and offline coach; use localhost/HTTPS or the proxy for live AI.
+- Free API tiers have rate limits. The server queue, proxy, cache, cooldown and offline fallback keep the app usable when they are hit.
+- Model names are current at build time; the provider lists are defined at the top of `assets/js/chat.js` and in `server.js` if a model is retired.
+- **GitHub Pages is static** and cannot run `server.js`. On Pages, use per-device keys or the Worker proxy; deploy the whole folder on Render for the effortless shared-server mode.
+- Opening `index.html` via `file://` gives the full app and the offline coach, but not the shared server or service worker. Use `npm start`, localhost or HTTPS for the complete experience.
 
 ---
 
@@ -505,25 +566,27 @@ Runtime:
 | **Hand-written SVG** | Icon sprite, donut, bar chart, sparkline, progress rings, heatmap |
 | **Groq API** (optional) | Primary AI chat provider (`llama-3.3-70b-versatile`, then `llama-3.1-8b-instant`) |
 | **Google Gemini API** (optional) | Fallback AI provider, including Google Search grounding for live questions |
-| **Fetch API + AbortController** | AI requests, 18-second timeouts, cancellation |
-| **Cloudflare Workers** (optional) | Shared-key proxy in `docs/ai-proxy-worker.js` for multi-device/public deployments |
+| **Node.js 18+ `http` / `fs`** (optional) | `server.js`: static hosting, `/api/chat` proxy, `.env` loader, queue, cache, rate limiting — no npm packages |
+| **Fetch API + AbortController** | AI requests, 18-second provider / 45-second server timeouts, cancellation |
+| **Cloudflare Workers** (optional) | Shared-key proxy in `docs/ai-proxy-worker.js` for static sites such as GitHub Pages |
+| **Render** (optional) | One-click host for the Node server; `render.yaml` blueprint |
 | **Web App Manifest** | Installable app metadata, icon, theme colour |
 | **Service Worker** | Network-first caching and offline fallback |
 
-No chart library, no UI kit, no state-management library, no npm packages, no bundler, no database, and no analytics. The only required network requests are Google Fonts and the optional AI providers; the app is fully usable with neither. AI keys are supplied at runtime through Settings or a server-side proxy — **no key is committed to this repository**.
+No chart library, no UI kit, no state-management library, no npm packages, no bundler, no database, and no analytics. The only required network requests are Google Fonts and the optional AI providers; the app is fully usable with neither. AI keys are supplied at runtime through Settings, a server-side `.env`, or a proxy — **no key is committed to this repository**, and `.env` is gitignored.
 
 Development and verification:
 
 | Tool | Used for |
 |---|---|
-| **Python 3.14 + `http.server`** | Local static preview |
+| **Node.js 20** | `npm start` / `node server.js`, `node --check` syntax validation, server endpoint tests |
+| **Python 3.14 + `http.server`** | Static-only preview fallback |
 | **Chromium** | Desktop and 390 px mobile viewport verification |
 | **OpenCode browser automation** | Functional regression checks (add/edit/delete/undo/filter/import/settings) and screenshots |
 | **Pillow 13** | Cropping and resizing screenshots for this README |
 | **PowerShell 5.1** | Local file operations |
-| **Node.js `node --check`** | JavaScript syntax validation for every module |
 
-AI behaviour was tested with **mocked `fetch` responses** for Groq success, Groq failure → Gemini fallback, rate limits, and total provider failure, so no real key was needed for verification.
+AI behaviour was tested with **mocked `fetch` responses** for Groq success, Groq failure → Gemini fallback, rate limits, and total provider failure, so no real key was needed for verification. The server was tested with placeholder keys for health detection, Groq-only status, busy → offline fallback, live `.env` reload, static-file protection, and queue/rate-limit responses.
 
 ---
 
@@ -534,6 +597,11 @@ MONEY WISELY/
 ├── index.html                 # App shell, pages, icon sprite, script order
 ├── manifest.webmanifest       # PWA metadata
 ├── sw.js                      # Network-first service worker
+├── server.js                  # Optional Node server: static files + /api/chat + .env
+├── package.json               # npm start -> node server.js (no dependencies)
+├── .env.example               # Key template (copy to .env)
+├── render.yaml                # One-click Render blueprint
+├── .gitignore                 # Keeps .env, node_modules and OS files out of git
 ├── README.md
 ├── assets/
 │   ├── icon.svg               # App icon
@@ -546,14 +614,16 @@ MONEY WISELY/
 │       ├── render.js          # Page rendering (state in, HTML out)
 │       ├── actions.js         # Entry/goal/budget forms, validation, filters, delete/undo
 │       ├── profiles.js        # Welcome, profiles, settings, backup/import/reset
-│       ├── chat.js            # AI engine: Groq → Gemini → offline, cache, prompt, proxy client
+│       ├── chat.js            # AI engine: server/proxy/keys, Groq → Gemini → offline, cache
 │       ├── chat-ui.js         # Chat panel, markdown-lite, history, quick prompts
 │       └── data.js            # Event wiring, keyboard shortcuts, boot, service worker
 └── docs/
-    ├── ai-proxy-worker.js     # Optional Cloudflare Worker for shared server-side keys
+    ├── ai-proxy-worker.js     # Optional Cloudflare Worker for static hosting
     ├── wrangler.toml          # Worker deploy config
     └── screenshots/           # Screenshots used in this README
 ```
+
+`.env` holds your real keys and is **gitignored**. Only `.env.example` is committed.
 
 Scripts are plain `<script>` files in dependency order rather than ES modules, so the app also works when opened directly with `file://`.
 
@@ -561,10 +631,10 @@ Scripts are plain `<script>` files in dependency order rather than ES modules, s
 
 ## Deploy to GitHub Pages
 
-The app is static, so no build step is needed.
+The core app is static, so Pages needs no build step. Pages cannot run `server.js`, so the shared-server AI mode is not available there (see the options after the steps).
 
 1. Create a new **public** repository, e.g. `moneywise`.
-2. Upload the contents of this folder (keep `index.html` at the repository root). Only the app files, `README.md` and `docs/` are needed.
+2. Upload the contents of this folder (keep `index.html` at the repository root). Do **not** upload `.env`; it is gitignored and must never be committed.
 3. In the repository: **Settings → Pages**.
 4. Under **Build and deployment**, choose **Deploy from a branch**.
 5. Select branch **main** and folder **/ (root)**, then **Save**.
@@ -574,9 +644,17 @@ The app is static, so no build step is needed.
 
 If you use a project page, all asset paths are relative, so no base-path changes are required.
 
+### AI on the live link
+
+GitHub Pages serves only static files, so pick one:
+
+- **Per-device keys:** each visitor opens **Settings → AI coach** and pastes a Groq/Gemini key. Nothing is committed; the key stays in their browser.
+- **Worker proxy:** deploy [`docs/ai-proxy-worker.js`](docs/ai-proxy-worker.js) and paste its URL into the same panel once per device.
+- **Whole app on Render:** deploy this repository with [`render.yaml`](render.yaml). The live URL then includes the server and the AI, and every device works with no setup. This is the closest match to "open the link and it just works".
+
 ### Updating a deployed version
 
-The service worker is network-first, so a new deployment is picked up when online. If you make breaking asset changes, bump the `?v=` query strings in `index.html` and the cache name in `sw.js` (currently `moneywise-v6`) so old caches are discarded.
+The service worker is network-first, so a new deployment is picked up when online. If you make breaking asset changes, bump the `?v=` query strings in `index.html` and the cache name in `sw.js` (currently `moneywise-v11`) so old caches are discarded.
 
 ---
 
@@ -614,6 +692,13 @@ Verified on desktop (1280 px) and mobile (390 px):
 | 26 | Keys and backups | ✅ Keys stay in `moneywise.ai.v1`; JSON backup contains no key |
 | 27 | Profile switch | ✅ Chat history and answer context follow the active profile |
 | 28 | Remove keys | ✅ Confirmation, deletion, and status returns to **Offline coach** |
+| 29 | `npm start` and `GET /api/health` | ✅ `200` JSON with provider flags; `configured:false` without keys |
+| 30 | App served by `server.js` with placeholder keys | ✅ Header shows **Server · Groq → Gemini**; browser storage has no key |
+| 31 | Server provider failure | ✅ `503` handled; offline answer and **Retry AI**; server stays detected; no uncaught error |
+| 32 | Edit `.env` while the server runs | ✅ `/api/health` flips to configured within ~2 s; no restart |
+| 33 | Private files | ✅ `/.env`, `/server.js` and `/package.json` return `404` |
+| 34 | API validation and rate limit | ✅ Bad JSON `400`, `GET` `405`, `OPTIONS` `204`; with `AI_RATE_LIMIT=2`, the third request returns `429` |
+| 35 | Service worker and the API | ✅ `/api/*` bypasses the cache; v11 assets load after reload |
 
 The sample profile starts with **17 entries** across 36 days, a ₹2,000 goal 20 days out, and a ₹3,000 monthly budget. Achievements start at 6/12.
 
@@ -631,24 +716,26 @@ Target length: **2 minutes 45 seconds**.
 | 1:05–1:25 | Transactions: search, filter by category and date, edit a row, delete and undo. |
 | 1:25–1:48 | Goal page: target, date, ₹55/day, progress ring, milestones, budget. |
 | 1:48–2:08 | Insights: "Save ₹55 a day", "Food & snacks are 45% of your spending", coach tips, streak heatmap. |
-| 2:08–2:35 | AI coach: ask "Where is my money leaking?", then "What is the Nifty today?". Show Groq → Gemini status, source links, and the offline fallback. Mention keys stay on the device or in the optional proxy. |
+| 2:08–2:35 | AI coach: ask "Where is my money leaking?", then "What is the Nifty today?". Show Groq → Gemini status, source links, and the offline fallback. Mention that keys stay on the device, in the server's `.env`, or in the optional proxy. |
 | 2:35–2:48 | Achievements and badges. |
 | 2:48–3:05 | Settings: download a backup, show the warning, open the reset confirmation with **Download backup** before **Delete**. Then mobile view. Close on the live link. |
+
+> If the live link is deployed on Render, the AI scene needs no key entry at all: the header already reads **Server · Groq → Gemini**. That is the best segment to record for the "works on every device" requirement.
 
 ---
 
 ## Privacy & limitations
 
-- **No account, no analytics, no tracking.** Records stay in the browser except when the user explicitly downloads a backup/CSV **or sends a chat question**. A chat question includes a small snapshot of the active profile and is sent to the selected AI provider (or your proxy). Nothing is sent until the user presses Send.
-- **AI keys are device-local.** They live under `moneywise.ai.v1`, are never added to app state, and are **not included in JSON backups**. A shared proxy keeps keys on the server instead.
-- **The optional Cloudflare Worker** receives the chat payload (`system`, `messages`, `live`, `maxTokens`) and forwards it to Groq/Gemini. It does not log keys and can be restricted to your GitHub Pages origin with `ALLOWED_ORIGIN`.
+- **No account, no analytics, no tracking.** Records stay in the browser except when the user explicitly downloads a backup/CSV **or sends a chat question**. A chat question includes a small snapshot of the active profile and is sent to the selected AI provider, or to your proxy/server. Nothing is sent until the user presses Send.
+- **AI keys are device-local unless you choose a shared mode.** Per-device keys live under `moneywise.ai.v1`, are never added to app state, and are **not included in JSON backups**. With the included server, keys live in `.env` or the host's environment and never reach the browser. A shared proxy keeps keys server-side too.
+- **The optional Node server and Cloudflare Worker** receive the chat payload (`system`, `messages`, `live`, `maxTokens`) and forward it to Groq/Gemini. The server logs only the provider, model, latency and IP — not the question, the answer or the keys. The Worker follows the same rule. CORS can be restricted with `ALLOWED_ORIGIN`.
 - **The Google Fonts request** is the only required external network call. AI calls happen only after a chat message. The app falls back to system fonts and the offline coach if either is blocked. Self-host the font file for a fully offline build.
 - **Data is origin-scoped.** `file://`, `localhost`, and GitHub Pages each have separate storage.
 - **No encryption at rest.** Anyone with access to the browser profile can read the data. Do not store sensitive financial information on a shared device.
 - **Profiles are not passwords.** They separate data by person, not by security.
 - **Goal progress uses the overall balance**, not a dedicated savings pot. A future version could add "locked savings".
 - **No-spend days depend on logging.** Missing expenses make a day look like a no-spend day.
-- **Single-device by design for records.** Cross-device transfer is manual via JSON; there is no data sync. Chat keys and history are also per browser, unless a shared proxy is used for the coach.
+- **Single-device by design for records.** Cross-device transfer is manual via JSON; there is no data sync. Chat keys and history are also per browser unless the shared server or proxy is used for the coach.
 - **AI can be wrong.** Answers are educational, may be incomplete, and live figures depend on Gemini Search. Verify official sources for prices, tax and law.
 - **Not financial advice.** It is an educational budgeting tool.
 - Sample names, amounts and notes are fictional and included only to demonstrate the app.

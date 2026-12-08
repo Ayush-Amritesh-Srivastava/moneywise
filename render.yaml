@@ -1,0 +1,27 @@
+# One-click deploy on Render (https://render.com).
+# The app and the AI proxy run from the same URL, so every device shares the
+# keys in the dashboard and nobody has to paste anything into the browser.
+services:
+  - type: web
+    name: moneywise
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: TRUST_PROXY
+        value: "1"
+      - key: ALLOWED_ORIGIN
+        value: "*"
+      - key: AI_MAX_CONCURRENCY
+        value: "6"
+      - key: AI_MAX_QUEUE
+        value: "120"
+      - key: AI_RATE_LIMIT
+        value: "120"
+      # Paste these in the Render dashboard. Do not commit real keys.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

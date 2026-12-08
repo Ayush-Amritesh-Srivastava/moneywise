@@ -15,11 +15,15 @@
   const GROQ_MODELS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
   const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
   const TIMEOUT_MS = 18000;
+  const SERVER_TIMEOUT_MS = 45000;
   const TEST_TIMEOUT_MS = 12000;
   const LIVE_RE = /(nifty|sensex|bank nifty|stock market|share market|stock price|share price|equity market|mutual fund|sip\b|crypto|bitcoin|ethereum|exchange rate|usd\/inr|inr\/usd|repo rate|interest rate|inflation|rbi|sebi|tax slab|budget 20\d\d|market (today|now|current|latest|doing)|financial news|latest news|current market)/i;
 
   const cooldown = { groq: 0, gemini: 0 };
   const testState = { running: false, text: '' };
+  let serverPromise = null;
+  let serverReady = false;
+  let serverInfo = null;
 
   class AIError extends Error {
     constructor(message, status, kind) {
@@ -72,6 +76,10 @@
     return h.toString(36);
   }
 
+  function sleep(ms) {
+    return new Promise(function (resolve) { window.setTimeout(resolve, ms); });
+  }
+
   function safeUrl(value) {
     try {
       const url = new URL(String(value));
@@ -117,6 +125,18 @@
 
   function configStatus() {
     const c = getConfig();
+    if (serverReady) {
+      const providers = (serverInfo && serverInfo.providers) || {};
+      let label = 'Shared server';
+      if (providers.groq && providers.gemini) label = 'Server · Groq → Gemini';
+      else if (providers.groq) label = 'Server · Groq';
+      else if (providers.gemini) label = 'Server · Gemini';
+      return {
+        tone: 'good',
+        label: label,
+        detail: 'This server is using its .env keys, so every device shares them. No key is needed in this browser.'
+      };
+    }
     if (c.proxy) {
       return { tone: 'good', label: 'Shared proxy', detail: 'Every visitor uses the server-side keys.' };
     }
@@ -133,14 +153,67 @@
   }
 
   /* ---------------------------------------------------------
+     Optional same-origin server (server.js + .env)
+     --------------------------------------------------------- */
+  function canUseServer() {
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return false;
+    // GitHub Pages is static: skip the probe so the console stays clean there.
+    if (/(^|\.)github\.io$/i.test(location.hostname)) return false;
+    return true;
+  }
+
+  function detectServer(force) {
+    if (!canUseServer()) return Promise.resolve(false);
+    if (force) {
+      serverPromise = null;
+    }
+    if (serverPromise) return serverPromise;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(function () { controller.abort(); }, 3000);
+    serverPromise = fetch(new URL('/api/health', location.origin).href, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal: controller.signal
+    })
+      .then(function (response) {
+        return response.ok ? response.json() : null;
+      })
+      .then(function (data) {
+        serverInfo = data && data.ok ? data : null;
+        serverReady = !!(serverInfo && serverInfo.configured);
+        return serverReady;
+      })
+      .catch(function () {
+        serverInfo = null;
+        serverReady = false;
+        return false;
+      })
+      .finally(function () {
+        window.clearTimeout(timer);
+        updateSettingsStatus();
+      });
+
+    return serverPromise;
+  }
+
+  /* ---------------------------------------------------------
      Settings block
      --------------------------------------------------------- */
   function settingsHTML() {
     const c = getConfig();
     const st = configStatus();
+    const serverNote = serverReady
+      ? '<div class="ai-server-note">' + App.ic('check') + '<span><strong>' + esc(st.label) + '</strong> — this page is already connected to its server. Every device on this URL gets AI answers from the server-side <code>.env</code> keys, so you can leave the fields below empty.</span></div>'
+      : '';
+    const hintHTML = serverReady
+      ? 'The server already has its own keys. <strong>Remove keys</strong> clears only keys and a proxy saved in this browser; the server’s <code>.env</code> is not changed.'
+      : 'Anyone using this browser can use these keys. For a public app, run the included <code>server.js</code> with a <code>.env</code> file (or use the shared proxy) so the keys stay on the server. Get keys at <a class="ai-key-link" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com</a> and <a class="ai-key-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>.';
     return (
       '<section class="settings-block ai-settings">' +
         '<h3>AI coach <span class="backup-state ' + st.tone + '" id="ai-state">' + esc(st.label) + '</span></h3>' +
+        serverNote +
         '<div class="setting-copy">' +
           '<strong>Groq first, Gemini fallback</strong>' +
           '<small>' + esc(st.detail) + ' Live market questions use Gemini Search when it is available.</small>' +
@@ -156,16 +229,16 @@
           '</label>' +
         '</div>' +
         '<label class="field ai-proxy-field">' +
-          '<span>Shared proxy URL <small>optional — recommended for a public site</small></span>' +
+          '<span>Shared proxy URL <small>optional — for a public site without this server</small></span>' +
           '<input id="ai-proxy-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://moneywise-ai.example.workers.dev" value="' + esc(c.proxy) + '">' +
         '</label>' +
         '<div class="settings-actions">' +
           '<button class="btn primary sm" data-action="save-ai">' + App.ic('check') + 'Save keys</button>' +
           '<button class="btn ghost sm" data-action="test-ai">' + App.ic('bolt') + 'Test connection</button>' +
-          '<button class="btn danger-ghost sm" data-action="clear-ai">' + App.ic('trash') + 'Remove keys</button>' +
+          '<button class="btn danger-ghost sm" data-action="clear-ai">' + App.ic('trash') + (serverReady ? 'Remove local keys' : 'Remove keys') + '</button>' +
         '</div>' +
-        '<p class="settings-hint ai-test-line" id="ai-test-result">' + esc(testState.text || 'Keys stay on this device and are never included in JSON backups.') + '</p>' +
-        '<p class="settings-hint">' + App.ic('alert') + '<span>Anyone using this browser can use these keys. For a public app, use the shared proxy so the keys stay on the server. Get keys at <a class="ai-key-link" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com</a> and <a class="ai-key-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>.</span></p>' +
+        '<p class="settings-hint ai-test-line" id="ai-test-result">' + esc(testState.text || (serverReady ? 'The server already has the keys; these fields can stay empty.' : 'Keys stay on this device and are never included in JSON backups.')) + '</p>' +
+        '<p class="settings-hint">' + App.ic('alert') + '<span>' + hintHTML + '</span></p>' +
       '</section>'
     );
   }
@@ -230,9 +303,11 @@
 
   function removeKeys() {
     App.openConfirm({
-      title: 'Remove AI keys?',
-      text: 'Groq and Gemini keys and any shared proxy URL will be deleted from this browser. Your MoneyWise records and chats stay.',
-      confirmLabel: 'Remove keys',
+      title: serverReady ? 'Remove local keys?' : 'Remove AI keys?',
+      text: serverReady
+        ? 'Keys and any proxy URL saved in this browser will be deleted. The server’s .env keys are not affected, so AI answers keep working on this URL.'
+        : 'Groq and Gemini keys and any shared proxy URL will be deleted from this browser. Your MoneyWise records and chats stay.',
+      confirmLabel: serverReady ? 'Remove local keys' : 'Remove keys',
       danger: true,
       onConfirm: function () {
         saveConfig({ groq: '', gemini: '', proxy: '' });
@@ -260,8 +335,17 @@
     return res.text;
   }
 
+  async function pingServer() {
+    const res = await serverOnce('Reply with the single word OK.', [{ role: 'user', text: 'ping' }], false, { maxTokens: 8, timeout: TEST_TIMEOUT_MS });
+    return res;
+  }
+
   function shortError(err) {
     if (!err) return 'failed';
+    if (err.code === 'not_configured') return 'no keys in .env';
+    if (err.code === 'busy') return 'busy, try again';
+    if (err.code === 'unavailable') return 'providers unavailable';
+    if (err.code === 'rate_limited') return 'rate-limited';
     if (err.kind === 'auth') return 'key rejected (' + (err.status || 401) + ')';
     if (err.status === 429) return 'rate-limited (429)';
     if (err.kind === 'network') return 'network blocked';
@@ -273,8 +357,8 @@
     if (testState.running) return;
     const config = saveFromSettings({ silent: true });
     if (!config) return;
-    if (!config.proxy && !hasKeys(config)) {
-      setSettingsResult('Add a Groq key, a Gemini key, or a shared proxy URL first.', 'bad');
+    if (!config.proxy && !hasKeys(config) && !serverReady) {
+      setSettingsResult('Add a Groq key, a Gemini key, a shared proxy URL, or start the included server first.', 'bad');
       return;
     }
 
@@ -285,6 +369,15 @@
 
     try {
       const results = [];
+      if (serverReady) {
+        try {
+          const pinged = await pingServer();
+          results.push('Server connected (' + pinged.provider + ')');
+        } catch (err) {
+          results.push('Server ' + shortError(err));
+          if (err.code === 'not_configured') serverReady = false;
+        }
+      }
       if (config.proxy) {
         try {
           await pingProxy(config);
@@ -344,9 +437,12 @@
     try { data = raw ? JSON.parse(raw) : {}; } catch (err) { data = {}; }
 
     if (!response.ok) {
-      const apiMessage = (data && data.error && (data.error.message || data.error.status)) || '';
+      const apiMessage = (data && data.error && (data.error.message || data.error.status)) || (typeof (data && data.error) === 'string' ? data.error : '');
       const kind = response.status === 401 || response.status === 403 ? 'auth' : (response.status === 429 ? 'rate' : 'http');
-      throw new AIError(apiMessage || ('HTTP ' + response.status), response.status, kind);
+      const error = new AIError(apiMessage || ('HTTP ' + response.status), response.status, kind);
+      error.code = (data && data.code) || '';
+      error.retryAfter = Number(data && data.retryAfter) || 0;
+      throw error;
     }
     return data;
   }
@@ -481,6 +577,42 @@
       }
     }
     throw lastErr || new AIError('Gemini failed.', 0, 'http');
+  }
+
+  async function serverOnce(system, messages, live, opts) {
+    const o = opts || {};
+    const data = await postJSON(new URL('/api/chat', location.origin).href, {
+      system: system,
+      messages: messages.map(function (m) {
+        return { role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || m.content || '') };
+      }),
+      live: !!live,
+      maxTokens: o.maxTokens || 850
+    }, { timeout: o.timeout || SERVER_TIMEOUT_MS });
+
+    const text = data && (data.answer || data.text || data.content);
+    if (!text || !String(text).trim()) throw new AIError('The server returned an empty answer.', 0, 'empty');
+
+    const sources = [];
+    if (Array.isArray(data.sources)) {
+      data.sources.forEach(function (s) {
+        if (!s) return;
+        if (typeof s === 'string') {
+          const url = safeUrl(s);
+          if (url) sources.push({ title: new URL(url).hostname, uri: url });
+          return;
+        }
+        const url = safeUrl(s.uri || s.url);
+        if (url) sources.push({ title: String(s.title || new URL(url).hostname), uri: url });
+      });
+    }
+
+    return {
+      text: String(text).trim(),
+      provider: data.provider ? 'Server · ' + String(data.provider) : 'Shared server',
+      model: data.model || '',
+      sources: sources.slice(0, 4)
+    };
   }
 
   async function proxyOnce(config, system, messages, live, opts) {
@@ -641,6 +773,34 @@
 
     const errors = [];
 
+    // Best option for a shared deployment: this same server holds the keys in
+    // .env, so every device gets AI answers without saving anything locally.
+    if (serverReady) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const result = await serverOnce(system, messages, live);
+          writeCache(key, result);
+          return result;
+        } catch (err) {
+          const line = 'server: ' + err.message;
+          if (errors.indexOf(line) === -1) errors.push(line);
+          // The server answered but has no keys (or the route is gone). Stop
+          // using it until the next health check; a "busy" 503 keeps it active.
+          if (err.code === 'not_configured' || err.status === 404) {
+            serverReady = false;
+            break;
+          }
+          // A full queue clears quickly. Wait once instead of dropping the
+          // user straight to the offline answer.
+          if (attempt === 0 && err.code === 'busy' && Number(err.retryAfter) <= 8) {
+            await sleep(Math.min(5000, Math.max(1200, (Number(err.retryAfter) || 3) * 1000)));
+            continue;
+          }
+          break;
+        }
+      }
+    }
+
     // A shared proxy is the best option for a public deployment: keys stay server-side.
     if (config.proxy) {
       try {
@@ -679,8 +839,8 @@
       }
     }
 
-    const why = !config.proxy && !hasKeys(config)
-      ? 'No AI key or proxy is configured.'
+    const why = !serverReady && !config.proxy && !hasKeys(config)
+      ? 'No AI key, server or proxy is configured.'
       : (errors.length ? errors.join(' | ') : 'All AI providers are temporarily cooling down.');
     const failure = new AIError(why, 0, 'unavailable');
     failure.errors = errors;
@@ -737,11 +897,11 @@
     const spend = MW.byCategory(p.entries, 'out');
     const gp = MW.goalProgress(p);
     const tips = MW.buildCoach(p).map(stripTags).filter(Boolean).slice(0, 3);
-    const configured = hasKeys(getConfig()) || !!getConfig().proxy;
+    const configured = serverReady || hasKeys(getConfig()) || !!getConfig().proxy;
 
     let lead;
     if (!configured) {
-      lead = 'The AI coach is not connected yet. Add a **Groq** or **Gemini** key in **Settings → AI coach**, or set a shared proxy. Until then, here is an answer from your own numbers.';
+      lead = 'The AI coach is not connected yet. Add a **Groq** or **Gemini** key in **Settings → AI coach**, set a shared proxy, or run the included server with a `.env` file. Until then, here is an answer from your own numbers.';
     } else if (failure && failure.kind === 'unavailable') {
       lead = 'The AI services are busy or unreachable right now, so here is an offline answer from your own numbers.';
     } else {
@@ -785,7 +945,7 @@
       text += '\n\nI cannot verify live market figures offline. Check NSE/BSE, RBI or a reputable news source — and treat any short-term tip with suspicion.';
     }
     if (!configured) {
-      text += '\n\nAI answers will start automatically after a key or proxy is saved on this device.';
+      text += '\n\nAI answers will start automatically after a key, a shared proxy, or the server is configured.';
     }
 
     return {
@@ -813,6 +973,12 @@
     ask: ask,
     localAnswer: localAnswer,
     needsLive: needsLive,
-    profileContext: profileContext
+    profileContext: profileContext,
+    detectServer: detectServer,
+    serverReady: function () { return serverReady; }
   };
+
+  if (canUseServer()) {
+    detectServer().then(function () { updateSettingsStatus(); });
+  }
 })();

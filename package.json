@@ -1,0 +1,15 @@
+{
+  "name": "moneywise",
+  "version": "1.2.0",
+  "private": true,
+  "description": "MoneyWise — pocket money and savings tracker with an optional .env-driven AI coach proxy.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

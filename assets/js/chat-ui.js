@@ -248,14 +248,9 @@
   function renderStatus() {
     const el = document.getElementById('chat-status');
     if (!el) return;
-    const config = App.ChatCore.getConfig();
-    let label = 'Offline coach';
-    if (config.proxy) label = 'Shared proxy';
-    else if (config.groq && config.gemini) label = 'Groq → Gemini';
-    else if (config.groq) label = 'Groq';
-    else if (config.gemini) label = 'Gemini';
-    el.textContent = label;
-    el.classList.toggle('offline', !config.proxy && !config.groq && !config.gemini);
+    const st = App.ChatCore.configStatus ? App.ChatCore.configStatus() : { tone: 'warn', label: 'Offline coach' };
+    el.textContent = st.label;
+    el.classList.toggle('offline', st.tone === 'warn');
   }
 
   function setBusy(busy) {
@@ -280,10 +275,11 @@
 
   function failureNotice(err) {
     if (!err) return 'The AI service is unavailable right now.';
+    if (err.code === 'not_configured') return 'This server has no AI keys yet. Add GROQ_API_KEY or GEMINI_API_KEY to .env and save the file.';
+    if (err.code === 'rate_limited' || err.status === 429) return 'The AI rate limit was hit. Wait a minute, then try again.';
     if (err.kind === 'network') return 'The browser could not reach the AI service. Check the internet connection.';
     if (err.kind === 'auth') return 'The saved API key was rejected. Update it in Settings → AI coach.';
     if (err.kind === 'timeout') return 'The AI service took too long to reply.';
-    if (err.status === 429) return 'The API rate limit was hit. Wait a minute, then try again.';
     return String(err.message || 'The AI service is unavailable right now.');
   }
 

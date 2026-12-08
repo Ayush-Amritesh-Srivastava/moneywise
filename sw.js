@@ -1,20 +1,20 @@
 /* MoneyWise service worker — network first, offline fallback */
-const CACHE = 'moneywise-v6';
+const CACHE = 'moneywise-v11';
 const SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/icon.svg',
-  './assets/css/styles.css?v=6',
-  './assets/js/store.js?v=6',
-  './assets/js/charts.js?v=6',
-  './assets/js/ui.js?v=6',
-  './assets/js/render.js?v=6',
-  './assets/js/actions.js?v=6',
-  './assets/js/profiles.js?v=6',
-  './assets/js/chat.js?v=6',
-  './assets/js/chat-ui.js?v=6',
-  './assets/js/data.js?v=6'
+  './assets/css/styles.css?v=11',
+  './assets/js/store.js?v=11',
+  './assets/js/charts.js?v=11',
+  './assets/js/ui.js?v=11',
+  './assets/js/render.js?v=11',
+  './assets/js/actions.js?v=11',
+  './assets/js/profiles.js?v=11',
+  './assets/js/chat.js?v=11',
+  './assets/js/chat-ui.js?v=11',
+  './assets/js/data.js?v=11'
 ];
 
 self.addEventListener('install', (event) => {
@@ -37,6 +37,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
     fetch(request)
