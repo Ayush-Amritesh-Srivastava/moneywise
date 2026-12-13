@@ -7,3 +7,6 @@ desktop.ini
 .env.local
 node_modules/
 npm-debug.log*
+
+# Netlify CLI local state
+.netlify/

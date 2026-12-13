@@ -7,7 +7,7 @@
 
   const MW = window.MW;
   const App = window.App = {};
-  const PAGES = ['overview', 'transactions', 'goal', 'insights', 'achievements'];
+  const PAGES = ['overview', 'transactions', 'bills', 'goal', 'insights', 'achievements'];
 
   const loaded = MW.load();
 
@@ -25,6 +25,7 @@
   App.page = 'overview';
   App.filters = { q: '', type: 'all', cat: 'all', from: '', to: '', range: 'all' };
   App.entryModal = null;
+  App.billEditing = null;
   App.confirmAction = null;
   App.renameProfileId = null;
   App.newProfileEmoji = '😊';
@@ -160,6 +161,7 @@
     document.body.style.overflow = '';
     App.confirmAction = null;
     App.entryModal = null;
+    App.billEditing = null;
     if (restoreFocus !== false && App.lastFocused && document.contains(App.lastFocused)) {
       try { App.lastFocused.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
     }

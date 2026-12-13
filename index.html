@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/styles.css?v=13">
+  <link rel="stylesheet" href="assets/css/styles.css?v=16">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -30,6 +30,8 @@
     <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2z"/></symbol>
     <symbol id="i-wallet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 16.5z"/><path d="M4 8.5h16"/><circle cx="16.5" cy="13.5" r="1.1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v16.2l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-2 1.3z"/><path d="M9 8h6M9 11.5h6M9 15h3.5"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5h3l1.4-2.2h7.2L17 8.5h3a1.5 1.5 0 0 1 1.5 1.5v7.5A1.5 1.5 0 0 1 20 19H4a1.5 1.5 0 0 1-1.5-1.5V10A1.5 1.5 0 0 1 4 8.5z"/><circle cx="12" cy="13.6" r="3.4"/></symbol>
     <symbol id="i-arrow-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v14M6 12l6 6 6-6"/></symbol>
     <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V6M6 12l6-6 6 6"/></symbol>
     <symbol id="i-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/></symbol>
@@ -70,6 +72,7 @@
       <nav class="nav" aria-label="Main">
         <button class="nav-item" data-page="overview"><svg><use href="#i-home"/></svg><span>Overview</span></button>
         <button class="nav-item" data-page="transactions"><svg><use href="#i-list"/></svg><span>Transactions</span><em class="nav-count" id="nav-tx-count">0</em></button>
+        <button class="nav-item" data-page="bills"><svg><use href="#i-receipt"/></svg><span>Bills</span><em class="nav-count" id="nav-bill-count">0</em></button>
         <button class="nav-item" data-page="goal"><svg><use href="#i-target"/></svg><span>Savings goal</span></button>
         <button class="nav-item" data-page="insights"><svg><use href="#i-sparkles"/></svg><span>Insights</span><em class="nav-dot" id="nav-insight-dot" hidden></em></button>
         <button class="nav-item" data-page="achievements"><svg><use href="#i-trophy"/></svg><span>Achievements</span></button>
@@ -285,6 +288,24 @@
         </section>
 
         <!-- ============================================================
+             BILLS
+        ============================================================ -->
+        <section class="page" id="page-bills" aria-labelledby="bills-title" hidden>
+          <div class="page-head">
+            <div>
+              <p class="eyebrow"><span class="eyebrow-dot"></span>Bills</p>
+              <h1 id="bills-title">Bills</h1>
+              <p class="page-sub">Keep every due date in one place. Click a bill to log the amount as money out.</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn ghost" data-action="scan-bill"><svg><use href="#i-camera"/></svg>Scan bill</button>
+              <button class="btn primary" data-action="open-bill-modal"><svg><use href="#i-plus"/></svg>Add bill</button>
+            </div>
+          </div>
+          <div id="bills-page-body"></div>
+        </section>
+
+        <!-- ============================================================
              GOAL
         ============================================================ -->
         <section class="page" id="page-goal" aria-labelledby="goal-title" hidden>
@@ -341,6 +362,7 @@
   <nav class="tabbar" aria-label="Mobile navigation">
     <button class="tab-item active" data-page="overview"><svg><use href="#i-home"/></svg><span>Home</span></button>
     <button class="tab-item" data-page="transactions"><svg><use href="#i-list"/></svg><span>History</span></button>
+    <button class="tab-item" data-page="bills"><svg><use href="#i-receipt"/></svg><span>Bills</span></button>
     <button class="tab-item" data-page="goal"><svg><use href="#i-target"/></svg><span>Goal</span></button>
     <button class="tab-item" data-page="insights"><svg><use href="#i-sparkles"/></svg><span>Insights</span></button>
     <button class="tab-item" data-page="achievements"><svg><use href="#i-trophy"/></svg><span>Badges</span></button>
@@ -377,6 +399,9 @@
 
     <div class="chat-composer">
       <form class="chat-form" data-form="chat">
+        <button type="button" class="chat-camera" data-action="scan-bill" aria-label="Scan a bill from a photo" title="Scan a bill from a photo">
+          <svg><use href="#i-camera"/></svg>
+        </button>
         <textarea id="chat-input" name="message" rows="1" maxlength="600" placeholder="Ask about your money, markets, books or rules…" aria-label="Message the money coach"></textarea>
         <button type="submit" class="chat-send" id="chat-send" aria-label="Send message">
           <svg><use href="#i-send"/></svg>
@@ -389,18 +414,20 @@
     </div>
   </section>
 
+  <input type="file" id="bill-scan-input" accept="image/*" hidden aria-hidden="true" tabindex="-1">
+
   <div id="modal-root"></div>
   <div id="toast-root" class="toast-root" role="status" aria-live="polite"></div>
   <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
 
-  <script src="assets/js/store.js?v=13"></script>
-  <script src="assets/js/charts.js?v=13"></script>
-  <script src="assets/js/ui.js?v=13"></script>
-  <script src="assets/js/render.js?v=13"></script>
-  <script src="assets/js/actions.js?v=13"></script>
-  <script src="assets/js/profiles.js?v=13"></script>
-  <script src="assets/js/chat.js?v=13"></script>
-  <script src="assets/js/chat-ui.js?v=13"></script>
-  <script src="assets/js/data.js?v=13"></script>
+  <script src="assets/js/store.js?v=16"></script>
+  <script src="assets/js/charts.js?v=16"></script>
+  <script src="assets/js/ui.js?v=16"></script>
+  <script src="assets/js/render.js?v=16"></script>
+  <script src="assets/js/actions.js?v=16"></script>
+  <script src="assets/js/profiles.js?v=16"></script>
+  <script src="assets/js/chat.js?v=16"></script>
+  <script src="assets/js/chat-ui.js?v=16"></script>
+  <script src="assets/js/data.js?v=16"></script>
 </body>
 </html>

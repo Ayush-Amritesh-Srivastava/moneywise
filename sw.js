@@ -1,20 +1,20 @@
 /* MoneyWise service worker — network first, offline fallback */
-const CACHE = 'moneywise-v13';
+const CACHE = 'moneywise-v16';
 const SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/icon.svg',
-  './assets/css/styles.css?v=13',
-  './assets/js/store.js?v=13',
-  './assets/js/charts.js?v=13',
-  './assets/js/ui.js?v=13',
-  './assets/js/render.js?v=13',
-  './assets/js/actions.js?v=13',
-  './assets/js/profiles.js?v=13',
-  './assets/js/chat.js?v=13',
-  './assets/js/chat-ui.js?v=13',
-  './assets/js/data.js?v=13'
+  './assets/css/styles.css?v=16',
+  './assets/js/store.js?v=16',
+  './assets/js/charts.js?v=16',
+  './assets/js/ui.js?v=16',
+  './assets/js/render.js?v=16',
+  './assets/js/actions.js?v=16',
+  './assets/js/profiles.js?v=16',
+  './assets/js/chat.js?v=16',
+  './assets/js/chat-ui.js?v=16',
+  './assets/js/data.js?v=16'
 ];
 
 self.addEventListener('install', (event) => {

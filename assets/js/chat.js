@@ -724,6 +724,28 @@
       lines.push('No monthly budget is set.');
     }
     lines.push('No-spend streak: ' + st.current + ' days; best ' + st.best + ' days; spent in the last 7 days: ' + MW.money(weekSpend) + '.');
+    const today = MW.todayISO();
+    const bills = Array.isArray(p.bills) ? p.bills : [];
+    const openBills = bills.filter(function (b) { return !b.paidEntryId; });
+    const paidBills = bills.filter(function (b) { return !!b.paidEntryId; });
+    if (bills.length) {
+      if (openBills.length) {
+        const dueTotal = MW.round2(openBills.reduce(function (sum, b) { return sum + b.amount; }, 0));
+        const overdue = openBills.filter(function (b) { return b.dueDate < today; });
+        lines.push('Bills: ' + openBills.length + ' unpaid totalling ' + MW.money(dueTotal) +
+          (overdue.length ? ', ' + overdue.length + ' overdue' : '') +
+          '; ' + paidBills.length + ' paid.');
+        lines.push('Next bills: ' + MW.sortedBills(openBills).slice(0, 6).map(function (b) {
+          const days = MW.dayDiff(today, b.dueDate);
+          const when = days < 0 ? Math.abs(days) + 'd overdue' : days === 0 ? 'due today' : 'due in ' + days + 'd';
+          return b.brief + ' ' + MW.money(b.amount) + ' (' + MW.fmtDate(b.dueDate) + ', ' + when + ')';
+        }).join('; ') + '.');
+      } else {
+        lines.push('Bills: no unpaid bills; ' + paidBills.length + ' paid bills recorded.');
+      }
+    } else {
+      lines.push('Bills: none tracked yet.');
+    }
     const recent = MW.sortedEntries(p.entries).slice(0, 5);
     if (recent.length) {
       lines.push('Recent records: ' + recent.map(function (e) {
@@ -745,7 +767,9 @@
       '',
       'How to answer:',
       '- Be concise: usually under 180 words. Prefer short paragraphs or 3–5 bullets. Use ₹ and Indian examples.',
+      '- Do not use Markdown tables — the chat panel does not render them. Use short bullets or lines instead.',
       '- Use the profile numbers when they are relevant. Never invent an entry, balance, price, or date.',
+      '- Bills are tracked separately from entries: only a bill’s logged payment appears in the ledger. When asked what is due, use the bills snapshot above. Never invent a bill, amount or due date, and do not claim a bill was paid unless the snapshot says so.',
       '- This is educational guidance, not investment, tax, or legal advice. Say so only when the question is about investing, tax, or law; do not repeat the disclaimer in every answer.',
       '- For live markets, prices, rates or news: ' + (live ? 'use the web/search grounding if it is available, mention the date, and cite the sources you were given. If no grounded results arrive, say you cannot verify live figures and offer a framework instead.' : 'do not pretend to know today’s figures. Say the app cannot verify live prices and suggest checking an official exchange, RBI, SEBI or news source.'),
       '- For laws and regulations: name the Act, rule or authority (for example RBI, SEBI, Income Tax Act) only when confident. If unsure, say "check the current official source" rather than guessing. Use Indian context unless the user asks otherwise.',
@@ -970,6 +994,13 @@
       bullets.push('This month has **' + MW.money(left) + '** left in your budget.');
     } else {
       bullets.push('Add a monthly budget in the Goal tab so small spends do not hide.');
+    }
+    const openBills = (Array.isArray(p.bills) ? p.bills : []).filter(function (b) { return !b.paidEntryId; });
+    if (openBills.length) {
+      const next = MW.sortedBills(openBills)[0];
+      const dueTotal = MW.round2(openBills.reduce(function (sum, b) { return sum + b.amount; }, 0));
+      bullets.push('You have **' + openBills.length + ' unpaid bill' + (openBills.length === 1 ? '' : 's') + '** worth ' +
+        MW.money(dueTotal) + '. Next: **' + next.brief + '** on ' + MW.fmtDate(next.dueDate) + '.');
     }
     if (t.balance <= 0 && t.count) {
       bullets.push('Your balance is **' + MW.money(t.balance) + '** — log any missing income before setting a new goal.');

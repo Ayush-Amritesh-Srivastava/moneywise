@@ -92,12 +92,14 @@ const CONFIG = {
   groqKey: String(process.env.GROQ_API_KEY || '').trim(),
   geminiKey: String(process.env.GEMINI_API_KEY || '').trim(),
   groqModels: listEnv('GROQ_MODELS', ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']),
+  groqVisionModels: listEnv('GROQ_VISION_MODELS', ['meta-llama/llama-4-scout-17b-16e-instruct']),
   geminiModels: listEnv('GEMINI_MODELS', ['gemini-3.5-flash-lite', 'gemini-3.6-flash']),
   maxConcurrency: clamp(intEnv('AI_MAX_CONCURRENCY', 6), 1, 16),
   maxQueue: clamp(intEnv('AI_MAX_QUEUE', 120), 0, 500),
   rateLimit: clamp(intEnv('AI_RATE_LIMIT', 120), 0, 10000),
   timeoutMs: clamp(intEnv('AI_TIMEOUT_MS', 20000), 3000, 60000),
   maxBodyBytes: 96 * 1024,
+  maxImageBodyBytes: 8 * 1024 * 1024,
   cacheMax: 300,
   cacheGeneralMs: 24 * 60 * 60 * 1000,
   cacheLiveMs: 15 * 60 * 1000
@@ -109,6 +111,7 @@ function applyRuntimeEnv() {
   CONFIG.groqKey = String(process.env.GROQ_API_KEY || '').trim();
   CONFIG.geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
   CONFIG.groqModels = listEnv('GROQ_MODELS', ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+  CONFIG.groqVisionModels = listEnv('GROQ_VISION_MODELS', ['meta-llama/llama-4-scout-17b-16e-instruct']);
   CONFIG.geminiModels = listEnv('GEMINI_MODELS', ['gemini-3.5-flash-lite', 'gemini-3.6-flash']);
   CONFIG.maxConcurrency = clamp(intEnv('AI_MAX_CONCURRENCY', 6), 1, 16);
   CONFIG.maxQueue = clamp(intEnv('AI_MAX_QUEUE', 120), 0, 500);
@@ -132,6 +135,7 @@ function envSignature() {
     CONFIG.groqKey,
     CONFIG.geminiKey,
     CONFIG.groqModels.join(','),
+    CONFIG.groqVisionModels.join(','),
     CONFIG.geminiModels.join(',')
   ].join('|');
 }
@@ -338,6 +342,7 @@ function writeCache(key, value, live) {
    Provider calls
    --------------------------------------------------------- */
 const cooldown = { groq: 0, gemini: 0 };
+const visionCooldown = { groq: 0, gemini: 0 };
 
 async function fetchJSON(url, body, headers) {
   const controller = new AbortController();
@@ -529,6 +534,345 @@ async function callGemini(system, messages, live, maxTokens) {
   throw lastError || new ProviderError('Gemini unavailable', 502);
 }
 
+/* ---------------------------------------------------------
+   Bill photo extraction (vision)
+   --------------------------------------------------------- */
+const DEFAULT_VISION_CATEGORIES = [
+  { key: 'food', label: 'Food & snacks' },
+  { key: 'travel', label: 'Travel' },
+  { key: 'books', label: 'Books & stationery' },
+  { key: 'fun', label: 'Entertainment' },
+  { key: 'mobile', label: 'Mobile & internet' },
+  { key: 'clothes', label: 'Clothes' },
+  { key: 'health', label: 'Health' },
+  { key: 'gift-out', label: 'Gifts given' },
+  { key: 'other-out', label: 'Other' }
+];
+
+function visionCategories(raw) {
+  const list = [];
+  if (Array.isArray(raw)) {
+    raw.slice(0, 40).forEach(function (item) {
+      let key = '';
+      let label = '';
+      if (typeof item === 'string') {
+        key = item.trim().toLowerCase();
+        label = key;
+      } else if (item && typeof item === 'object') {
+        key = String(item.key || '').trim().toLowerCase();
+        label = String(item.label || key).trim();
+      }
+      if (!key || !/^[a-z0-9_-]{1,30}$/.test(key)) return;
+      if (list.some(function (c) { return c.key === key; })) return;
+      list.push({ key: key, label: label.slice(0, 40) || key });
+    });
+  }
+  const chosen = list.length ? list : DEFAULT_VISION_CATEGORIES;
+  return { list: chosen, keys: chosen.map(function (c) { return c.key; }) };
+}
+
+function parseAiJSON(text) {
+  let raw = String(text || '').trim();
+  if (!raw) return null;
+  raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  try { return JSON.parse(raw); } catch (err) { /* try the first object */ }
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    try { return JSON.parse(raw.slice(start, end + 1)); } catch (err) { /* ignore */ }
+  }
+  return null;
+}
+
+function scanAmount(value) {
+  if (typeof value === 'number') return isFinite(value) ? value : 0;
+  const cleaned = String(value == null ? '' : value).replace(/[^\d.,]/g, '').replace(/,/g, '');
+  if (!cleaned) return 0;
+  const amount = Number(cleaned);
+  return isFinite(amount) && amount > 0 ? amount : 0;
+}
+
+function scanDate(value) {
+  const raw = String(value == null ? '' : value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const d = new Date(raw + 'T00:00:00Z');
+    return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === raw ? raw : '';
+  }
+  const m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/.exec(raw);
+  if (!m) return '';
+  let day = Number(m[1]);
+  let month = Number(m[2]);
+  let year = Number(m[3]);
+  if (year < 100) year += 2000;
+  if (month > 12 && day <= 12) {
+    const swap = day;
+    day = month;
+    month = swap;
+  }
+  const iso = year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+  const d = new Date(iso + 'T00:00:00Z');
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : '';
+}
+
+function normalizeScanResult(parsed, categories) {
+  const out = {
+    ok: false,
+    reason: 'unreadable',
+    brief: '',
+    amount: 0,
+    category: '',
+    dueDate: '',
+    confidence: 'low',
+    message: ''
+  };
+  if (!parsed || typeof parsed !== 'object') {
+    out.message = 'The photo was too unclear to read. Try a sharper, well-lit picture with the whole bill in frame.';
+    return out;
+  }
+  if (parsed.ok === false) {
+    out.reason = parsed.reason === 'not_bill' ? 'not_bill' : 'unreadable';
+    out.message = String(parsed.message || '').slice(0, 240) ||
+      (out.reason === 'not_bill'
+        ? 'This does not look like a bill. Try a photo of the bill itself.'
+        : 'The photo was too unclear to read. Try again with more light and less blur.');
+    return out;
+  }
+
+  out.brief = String(parsed.brief || parsed.name || parsed.title || '')
+    .replace(/\s+/g, ' ').trim().slice(0, 60);
+  const amount = scanAmount(parsed.amount);
+  out.amount = amount > 0 && amount <= 10000000 ? Math.round(amount * 100) / 100 : 0;
+
+  const categoryRaw = String(parsed.category || '').trim().toLowerCase();
+  let category = categories.keys.indexOf(categoryRaw) !== -1 ? categoryRaw : '';
+  if (!category) {
+    const byLabel = categories.list.find(function (c) {
+      return c.label.toLowerCase() === categoryRaw || c.key === categoryRaw;
+    });
+    if (byLabel) category = byLabel.key;
+  }
+  out.category = category;
+  out.dueDate = scanDate(parsed.dueDate);
+
+  const confidence = String(parsed.confidence || '').toLowerCase();
+  out.confidence = /^(high|medium|low)$/.test(confidence) ? confidence : 'low';
+
+  if (out.brief && out.amount > 0 && out.category && out.dueDate) {
+    out.ok = true;
+    out.reason = '';
+    out.message = 'Read from your photo. Check the details before saving.';
+  } else {
+    out.reason = 'incomplete';
+    out.message = 'Only part of the bill was readable. Check the missing fields, or try a sharper photo.';
+  }
+  return out;
+}
+
+function visionPrompt(categories) {
+  const now = new Date();
+  const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  const list = categories.list.map(function (c) { return '- ' + c.key + ': ' + c.label; }).join('\n');
+  return 'Read the bill, invoice, fee slip or payment reminder in the attached photo.\n' +
+    'Return only one JSON object, with no markdown fences or extra text, in this shape:\n' +
+    '{"ok":true,"brief":"Mobile recharge","amount":499,"category":"mobile","dueDate":"2026-12-20","confidence":"high"}\n' +
+    'If the photo is not a bill, or the amount and due date cannot be read, return:\n' +
+    '{"ok":false,"reason":"not_bill" or "unreadable","message":"short reason for the user"}\n' +
+    'Rules:\n' +
+    '- brief: 2 to 6 words naming the biller and purpose, maximum 40 characters.\n' +
+    '- amount: the total payable as a number only, with no currency symbol or commas.\n' +
+    '- category: exactly one key from this list:\n' + list + '\n' +
+    '- dueDate: YYYY-MM-DD. Use the printed due date. If only a bill date is visible, use that. If neither is readable, use "".\n' +
+    '- confidence: high, medium or low.\n' +
+    '- Never invent a number, date or biller that is not visible in the image.\n' +
+    '- Today is ' + today + '.';
+}
+
+async function callGeminiVision(system, prompt, image, maxTokens) {
+  if (!CONFIG.geminiKey) throw new ProviderError('No Gemini key', 0, 'missing');
+  if (nowMs() < visionCooldown.gemini) throw new ProviderError('Gemini cooling down', 0, 'cooldown');
+
+  let lastError = null;
+  for (const model of CONFIG.geminiModels) {
+    const body = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType: image.mimeType, data: image.data } },
+          { text: prompt }
+        ]
+      }],
+      generationConfig: {
+        temperature: 0.1,
+        topP: 0.8,
+        maxOutputTokens: maxTokens,
+        responseMimeType: 'application/json'
+      }
+    };
+    body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        let data;
+        const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
+          encodeURIComponent(model) + ':generateContent';
+        const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': CONFIG.geminiKey };
+
+        try {
+          data = await fetchJSON(url, body, headers);
+        } catch (err) {
+          if (err.status !== 400) throw err;
+          if (body.generationConfig.thinkingConfig) {
+            delete body.generationConfig.thinkingConfig;
+            data = await fetchJSON(url, body, headers);
+          } else if (body.generationConfig.responseMimeType) {
+            delete body.generationConfig.responseMimeType;
+            data = await fetchJSON(url, body, headers);
+          } else {
+            throw err;
+          }
+        }
+
+        const candidate = data && data.candidates && data.candidates[0];
+        const text = candidate && candidate.content && Array.isArray(candidate.content.parts)
+          ? candidate.content.parts.map(function (part) { return part.text || ''; }).join('').trim()
+          : '';
+        if (!text) throw new ProviderError('Empty answer', 502, 'empty');
+
+        visionCooldown.gemini = 0;
+        return { text: text, provider: 'Gemini Vision', model: model };
+      } catch (err) {
+        lastError = err;
+        if (err.kind === 'auth') {
+          visionCooldown.gemini = nowMs() + 10 * 60 * 1000;
+          throw err;
+        }
+        if (err.kind === 'rate') {
+          visionCooldown.gemini = nowMs() + Math.max(30, err.retryAfter || 0) * 1000;
+          throw err;
+        }
+        if (err.kind === 'timeout' || err.kind === 'network') {
+          visionCooldown.gemini = nowMs() + 15000;
+          throw err;
+        }
+        if (attempt === 0 && err.status >= 500) {
+          await sleep(250 + Math.floor(Math.random() * 250));
+          continue;
+        }
+        break;
+      }
+    }
+  }
+  visionCooldown.gemini = nowMs() + 20000;
+  throw lastError || new ProviderError('Gemini vision unavailable', 502);
+}
+
+async function callGroqVision(system, prompt, image, maxTokens) {
+  if (!CONFIG.groqKey) throw new ProviderError('No Groq key', 0, 'missing');
+  if (nowMs() < visionCooldown.groq) throw new ProviderError('Groq cooling down', 0, 'cooldown');
+
+  let lastError = null;
+  for (const model of CONFIG.groqVisionModels) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const body = {
+          model: model,
+          messages: [
+            { role: 'system', content: system },
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: prompt },
+                { type: 'image_url', image_url: { url: 'data:' + image.mimeType + ';base64,' + image.data } }
+              ]
+            }
+          ],
+          temperature: 0.1,
+          top_p: 0.8,
+          max_tokens: maxTokens,
+          stream: false
+        };
+        const data = await fetchJSON('https://api.groq.com/openai/v1/chat/completions', body, {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + CONFIG.groqKey
+        });
+        const text = data && data.choices && data.choices[0] && data.choices[0].message
+          ? String(data.choices[0].message.content || '').trim()
+          : '';
+        if (!text) throw new ProviderError('Empty answer', 502, 'empty');
+
+        visionCooldown.groq = 0;
+        return { text: text, provider: 'Groq Vision', model: model };
+      } catch (err) {
+        lastError = err;
+        if (err.kind === 'auth') {
+          visionCooldown.groq = nowMs() + 10 * 60 * 1000;
+          throw err;
+        }
+        if (err.kind === 'rate') {
+          visionCooldown.groq = nowMs() + Math.max(30, err.retryAfter || 0) * 1000;
+          throw err;
+        }
+        if (err.kind === 'timeout' || err.kind === 'network') {
+          visionCooldown.groq = nowMs() + 15000;
+          throw err;
+        }
+        if (attempt === 0 && err.status >= 500) {
+          await sleep(200 + Math.floor(Math.random() * 200));
+          continue;
+        }
+        break;
+      }
+    }
+  }
+  visionCooldown.groq = nowMs() + 20000;
+  throw lastError || new ProviderError('Groq vision unavailable', 502);
+}
+
+async function extractBillVision(image, categories) {
+  const system = 'You are a careful OCR assistant for a personal finance app. ' +
+    'You read bill photos and return structured JSON only. You never guess a value that is not visible.';
+  const prompt = visionPrompt(categories);
+  const errors = [];
+  const order = CONFIG.geminiKey ? ['gemini', 'groq'] : ['groq', 'gemini'];
+
+  for (const provider of order) {
+    const ready = provider === 'gemini'
+      ? CONFIG.geminiKey && nowMs() >= visionCooldown.gemini
+      : CONFIG.groqKey && nowMs() >= visionCooldown.groq;
+    if (!ready) continue;
+    try {
+      const out = provider === 'gemini'
+        ? await callGeminiVision(system, prompt, image, 500)
+        : await callGroqVision(system, prompt, image, 500);
+      const parsed = parseAiJSON(out.text);
+      if (!parsed) {
+        errors.push(provider + ' unreadable-json');
+        continue;
+      }
+      return {
+        result: normalizeScanResult(parsed, categories),
+        provider: out.provider,
+        model: out.model
+      };
+    } catch (err) {
+      errors.push(provider + ' ' + safeProviderCode(err));
+      log('Bill scan failed: ' + provider + ' ' + safeProviderCode(err) + ' — ' + String(err.message || '').slice(0, 160));
+    }
+  }
+
+  if (!CONFIG.groqKey && !CONFIG.geminiKey) {
+    const error = new AppError(503, 'Photo reading needs an AI key on the server. Add GEMINI_API_KEY or GROQ_API_KEY to .env.');
+    error.code = 'not_configured';
+    throw error;
+  }
+
+  const error = new AppError(503, 'The AI could not read this photo right now. Please try again in a moment.', 5);
+  error.code = 'unavailable';
+  error.providers = errors;
+  throw error;
+}
+
 async function generate(request) {
   const errors = [];
   let result = null;
@@ -595,15 +939,16 @@ function normalizePayload(payload) {
   };
 }
 
-function readBody(req) {
+function readBody(req, maxBytes) {
   return new Promise(function (resolve, reject) {
+    const limit = maxBytes || CONFIG.maxBodyBytes;
     let size = 0;
     let tooLarge = false;
     const chunks = [];
     req.on('data', function (chunk) {
       if (tooLarge) return;
       size += chunk.length;
-      if (size > CONFIG.maxBodyBytes) {
+      if (size > limit) {
         tooLarge = true;
         chunks.length = 0;
         return;
@@ -721,6 +1066,99 @@ async function handleChat(req, res) {
 }
 
 /* ---------------------------------------------------------
+   Bill photo extraction route
+   --------------------------------------------------------- */
+function visionMime(value) {
+  const mime = String(value || '').toLowerCase().split(';')[0].trim();
+  if (mime === 'image/jpg') return 'image/jpeg';
+  if (['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].indexOf(mime) !== -1) return mime;
+  return 'image/jpeg';
+}
+
+async function handleExtractBill(req, res) {
+  applyCors(req, res);
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    return res.end();
+  }
+  if (req.method !== 'POST') {
+    return sendJSON(req, res, 405, { error: 'Use POST for /api/extract-bill.' });
+  }
+  if (req.headers.origin && !originAllowed(req.headers.origin)) {
+    return sendJSON(req, res, 403, { error: 'This origin is not allowed.' });
+  }
+
+  const ip = clientIp(req);
+  const rate = takeRate(ip);
+  if (!rate.ok) {
+    return sendJSON(req, res, 429, {
+      error: 'Too many photo scans from this network. Wait a moment and try again.',
+      code: 'rate_limited',
+      retryAfter: rate.retryAfter
+    }, { 'Retry-After': String(rate.retryAfter) });
+  }
+
+  const started = nowMs();
+  let body;
+  try {
+    body = await readBody(req, CONFIG.maxImageBodyBytes);
+  } catch (err) {
+    return sendJSON(req, res, err.status || 400, { error: err.message });
+  }
+
+  const raw = String(body.image || '').trim();
+  const imageData = raw.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+  if (!imageData) {
+    return sendJSON(req, res, 400, { error: 'Send an image as base64.' });
+  }
+  if (!/^[A-Za-z0-9+/=]+$/.test(imageData)) {
+    return sendJSON(req, res, 400, { error: 'That image data is not valid base64.' });
+  }
+  if (imageData.length > CONFIG.maxImageBodyBytes) {
+    return sendJSON(req, res, 413, { error: 'That photo is too large. Use a smaller image.' });
+  }
+
+  const image = { data: imageData, mimeType: visionMime(body.mimeType) };
+  const categories = visionCategories(body.categories);
+  const key = 'vision:' + hashKey(image.mimeType + '|' + image.data);
+
+  let job = inflight.get(key);
+  if (!job) {
+    job = (async function () {
+      await acquireSlot();
+      try {
+        return await extractBillVision(image, categories);
+      } finally {
+        releaseSlot();
+      }
+    })();
+    inflight.set(key, job);
+    job.then(function () { inflight.delete(key); }, function () { inflight.delete(key); });
+  }
+
+  try {
+    const out = await job;
+    log('Bill scan via ' + out.provider + ' · ' + out.model + ' · ' + (nowMs() - started) + 'ms · ' + ip);
+    return sendJSON(req, res, 200, Object.assign({}, out.result, {
+      provider: out.provider,
+      model: out.model
+    }));
+  } catch (err) {
+    const status = err.status || 503;
+    const payload = {
+      error: err.message || 'The bill could not be read.',
+      code: err.code || 'ai_unavailable'
+    };
+    if (err.retryAfter) payload.retryAfter = err.retryAfter;
+    if (err.providers) payload.providers = err.providers;
+    if (status === 503) res.setHeader('Retry-After', String(err.retryAfter || 5));
+    log('Bill scan failed (' + status + '): ' + String(err.message || '').slice(0, 180));
+    return sendJSON(req, res, status, payload);
+  }
+}
+
+/* ---------------------------------------------------------
    Static files
    --------------------------------------------------------- */
 const MIME = {
@@ -803,6 +1241,7 @@ async function handle(req, res) {
 
   if (url.pathname === '/api/health') return handleHealth(req, res);
   if (url.pathname === '/api/chat') return handleChat(req, res);
+  if (url.pathname === '/api/extract-bill') return handleExtractBill(req, res);
   if (url.pathname.startsWith('/api/')) {
     return sendJSON(req, res, 404, { error: 'Unknown API route.' });
   }

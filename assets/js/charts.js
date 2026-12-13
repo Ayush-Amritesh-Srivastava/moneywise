@@ -144,7 +144,7 @@
           '</linearGradient>' +
         '</defs>' +
         '<path d="' + area + '" fill="url(#' + gid + ')"/>' +
-        '<path d="' + line + '" fill="none" stroke="' + (o.stroke || '#9dffdc') + '" stroke-width="2.2"' +
+        '<path class="spark-line" d="' + line + '" fill="none" stroke="' + (o.stroke || '#9dffdc') + '" stroke-width="2.2"' +
           ' stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>' +
         '<circle cx="' + coords[coords.length - 1][0].toFixed(1) + '" cy="' + coords[coords.length - 1][1].toFixed(1) +
           '" r="3.2" fill="' + (o.stroke || '#9dffdc') + '"/>' +
@@ -172,8 +172,9 @@
           '<g transform="rotate(-90 ' + cx + ' ' + cy + ')">' +
             '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="var(--track)" stroke-width="' + thickness + '" stroke-linecap="round"/>' +
             (pct > 0
-              ? '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="url(#' + gid + ')" stroke-width="' + thickness +
-                '" stroke-linecap="round" stroke-dasharray="' + filled.toFixed(1) + ' ' + C.toFixed(1) + '"/>'
+              ? '<circle class="gauge-arc" cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="url(#' + gid + ')" stroke-width="' + thickness +
+                '" stroke-linecap="round" stroke-dasharray="' + filled.toFixed(1) + ' ' + C.toFixed(1) +
+                '" style="--arc:' + filled.toFixed(1) + ';--c:' + C.toFixed(1) + '"/>'
               : '') +
           '</g>' +
         '</svg>' +

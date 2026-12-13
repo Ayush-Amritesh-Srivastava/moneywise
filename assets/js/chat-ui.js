@@ -20,6 +20,7 @@
 
   const inflight = Object.create(null);
   const QUICK_PROMPTS = [
+    'What bills are due soon?',
     'How much should I save each day?',
     'Where is my money leaking?',
     'Explain the 50/30/20 rule',
@@ -221,7 +222,7 @@
     return '<div class="chat-empty">' +
       '<span class="chat-empty-badge"><svg><use href="#i-sparkles"/></svg></span>' +
       '<h3>Ask your money coach</h3>' +
-      '<p>Uses your real entries to answer questions about saving, markets, money rules and books. Groq answers first; Gemini takes over if Groq is unavailable.</p>' +
+      '<p>Uses your real entries and bills to answer questions about saving, markets, money rules and books. Groq answers first; Gemini takes over if Groq is unavailable.</p>' +
       '<div class="chat-quick">' + QUICK_PROMPTS.map(function (q) {
         return '<button type="button" class="chat-chip" data-quick="' + esc(q) + '">' + esc(q) + '</button>';
       }).join('') + '</div>' +

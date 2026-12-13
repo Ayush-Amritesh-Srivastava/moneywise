@@ -405,6 +405,460 @@
   };
 
   /* ---------------------------------------------------------
+     Bills (add/edit, log as money out, undo, delete)
+     --------------------------------------------------------- */
+  App.openBillModal = function (bill, opts) {
+    const o = opts || {};
+    const isEdit = !!bill && !o.prefill;
+    const scan = o.scan || null;
+    App.billEditing = isEdit ? bill.id : null;
+    const options = MW.CATEGORIES.out.map(function (c) {
+      return '<option value="' + c.key + '"' +
+        (bill && bill.category === c.key ? ' selected' : '') + '>' +
+        c.emoji + ' ' + esc(c.label) + '</option>';
+    }).join('');
+    const scanNote = scan
+      ? '<div class="scan-note ' + (scan.tone === 'good' ? 'good' : 'warn') + '">' +
+          ic(scan.tone === 'good' ? 'check' : 'alert') +
+          '<span>' + esc(scan.message) + '</span>' +
+          '<button type="button" class="scan-retry" data-action="scan-bill">' + ic('camera') + 'Try another photo</button>' +
+        '</div>'
+      : '';
+
+    const html =
+      '<div class="modal-head">' +
+        '<div>' +
+          '<p class="eyebrow">' + (isEdit ? 'Edit bill' : (scan ? 'Scanned bill' : 'New bill')) + '</p>' +
+          '<h2 id="modal-title">' + (isEdit ? 'Update this bill' : (scan ? 'Check this bill' : 'What do you owe?')) + '</h2>' +
+        '</div>' +
+        '<button type="button" class="modal-close" data-action="close-modal" aria-label="Close">' + ic('x') + '</button>' +
+      '</div>' +
+      scanNote +
+      '<form data-form="bill" novalidate>' +
+        '<label class="field" data-field="brief">' +
+          '<span>Brief</span>' +
+          '<input name="brief" maxlength="60" autocomplete="off" required placeholder="e.g. Mobile recharge" value="' +
+            (bill && bill.brief ? esc(bill.brief) : '') + '">' +
+          '<em class="hint" data-error="brief"></em>' +
+        '</label>' +
+        '<div class="field-row">' +
+          '<label class="field" data-field="amount">' +
+            '<span>Amount</span>' +
+            '<div class="amount-input" style="height:56px"><span class="rupee">₹</span>' +
+              '<input id="f-bill-amount" name="amount" inputmode="decimal" autocomplete="off" required placeholder="0" value="' +
+                (bill && bill.amount ? esc(String(bill.amount)) : '') + '"></div>' +
+            '<em class="hint" data-error="amount"></em>' +
+          '</label>' +
+          '<label class="field" data-field="dueDate">' +
+            '<span>Due date</span>' +
+            '<input name="dueDate" type="date" min="2000-01-01" required value="' +
+              (bill ? esc(bill.dueDate || '') : MW.todayISO()) + '">' +
+            '<em class="hint" data-error="dueDate"></em>' +
+          '</label>' +
+        '</div>' +
+        '<label class="field" data-field="category">' +
+          '<span>Category</span>' +
+          '<select name="category" required>' +
+            '<option value="" disabled' + (!bill || !bill.category ? ' selected' : '') + '>Choose a category</option>' +
+            options +
+          '</select>' +
+          '<em class="hint" data-error="category"></em>' +
+        '</label>' +
+        '<p class="modal-note">All fields are required. On the Bills page, click a bill to add its amount as a money-out entry.</p>' +
+        '<div class="modal-actions">' +
+          (isEdit
+            ? '<button type="button" class="btn danger-ghost" data-action="delete-bill" data-id="' + bill.id + '">' + ic('trash') + 'Delete</button>'
+            : '') +
+          (!isEdit && !scan
+            ? '<button type="button" class="btn ghost" data-action="scan-bill">' + ic('camera') + 'Scan photo</button>'
+            : '') +
+          '<span class="spacer"></span>' +
+          '<button type="button" class="btn ghost" data-action="close-modal">Cancel</button>' +
+          '<button type="submit" class="btn primary">' + (isEdit ? 'Save bill' : 'Add bill') + '</button>' +
+        '</div>' +
+      '</form>';
+
+    App.openModal(html, { size: 'md' });
+  };
+
+  App.editBill = function (id) {
+    const p = App.active();
+    const bill = (p.bills || []).find(function (b) { return b.id === id; });
+    if (!bill) {
+      App.toast('That bill no longer exists.', 'error');
+      return;
+    }
+    if (bill.paidEntryId) {
+      App.toast('Undo the payment first to edit this bill.', 'info');
+      return;
+    }
+    App.openBillModal(bill);
+  };
+
+  App.submitBill = function (form) {
+    const p = App.active();
+    const editingId = App.billEditing;
+    const brief = String(form.elements.brief.value || '').trim().slice(0, 60);
+    const amountRaw = String(form.elements.amount.value || '').trim();
+    const dueDate = form.elements.dueDate.value;
+    const category = form.elements.category.value;
+    const errors = {};
+
+    if (!brief) errors.brief = 'Add a short brief for this bill.';
+    const aErr = amountError(amountRaw, false);
+    if (aErr) errors.amount = aErr;
+    const keys = MW.CATEGORIES.out.map(function (c) { return c.key; });
+    if (!category || keys.indexOf(category) === -1) errors.category = 'Choose a category.';
+    if (!dueDate) errors.dueDate = 'Pick a due date.';
+    else if (!MW.isValidISODate(dueDate)) errors.dueDate = 'That date does not exist.';
+    else if (dueDate < '2000-01-01') errors.dueDate = 'Choose a date after 1 Jan 2000.';
+
+    if (Object.keys(errors).length) {
+      showErrors(form, errors);
+      return;
+    }
+
+    if (!Array.isArray(p.bills)) p.bills = [];
+
+    if (editingId) {
+      const bill = p.bills.find(function (b) { return b.id === editingId; });
+      if (!bill) {
+        App.closeModal();
+        App.toast('That bill no longer exists.', 'error');
+        return;
+      }
+      if (bill.paidEntryId) {
+        App.closeModal();
+        App.toast('This bill is already paid. Undo the payment before editing.', 'info');
+        return;
+      }
+      bill.brief = brief;
+      bill.amount = MW.round2(Number(amountRaw));
+      bill.category = category;
+      bill.dueDate = dueDate;
+    } else {
+      p.bills.push({
+        id: MW.uid('b'),
+        brief: brief,
+        amount: MW.round2(Number(amountRaw)),
+        category: category,
+        dueDate: dueDate,
+        createdAt: Date.now(),
+        paidEntryId: null,
+        paidAt: null
+      });
+    }
+
+    App.closeModal();
+    App.commit(editingId ? 'Bill updated' : 'Bill added');
+  };
+
+  App.openPayBill = function (id) {
+    const p = App.active();
+    const bill = (p.bills || []).find(function (b) { return b.id === id; });
+    if (!bill) {
+      App.toast('That bill no longer exists.', 'error');
+      return;
+    }
+    if (bill.paidEntryId) {
+      App.toast('This bill is already paid.', 'info');
+      return;
+    }
+
+    const info = MW.catInfo('out', bill.category);
+    const today = MW.todayISO();
+    const when = bill.dueDate > today ? today : bill.dueDate;
+    const preview =
+      '<span>' + info.emoji + ' ' + esc(bill.brief) +
+        '<br><small style="color:var(--muted)">' + esc(info.label) + ' · ' + MW.fmtDate(when) + '</small></span>' +
+      '<strong style="color:var(--out)">−' + money(bill.amount) + '</strong>';
+
+    App.openConfirm({
+      title: 'Log this bill?',
+      text: 'This adds the amount as money out and marks the bill as paid. You can undo it from the toast or the Bills page.',
+      preview: preview,
+      confirmLabel: 'Log ' + money(bill.amount),
+      danger: false,
+      onConfirm: function () {
+        const live = (p.bills || []).find(function (b) { return b.id === id; });
+        if (!live || live.paidEntryId) {
+          App.closeModal();
+          App.toast('This bill was already handled.', 'info');
+          return;
+        }
+
+        const beforeComplete = !!((MW.goalProgress(p) || {}).complete);
+        const entry = {
+          id: MW.uid('e'),
+          type: 'out',
+          category: live.category,
+          amount: live.amount,
+          date: live.dueDate > MW.todayISO() ? MW.todayISO() : live.dueDate,
+          note: live.brief.slice(0, 80),
+          createdAt: Date.now()
+        };
+        p.entries.push(entry);
+        live.paidEntryId = entry.id;
+        live.paidAt = Date.now();
+
+        const afterComplete = !!((MW.goalProgress(p) || {}).complete);
+
+        App.closeModal();
+        App.commit('');
+        App.toast('Bill logged · −' + money(entry.amount), 'success', {
+          label: 'Undo', action: 'undo-bill', id: live.id
+        });
+        if (!beforeComplete && afterComplete && p.goal) {
+          App.toast('Goal complete! ' + p.goal.name + ' is fully funded. 🎉', 'success');
+          App.celebrate();
+        }
+      }
+    });
+  };
+
+  App.undoBill = function (id) {
+    const p = App.active();
+    const bill = (p.bills || []).find(function (b) { return b.id === id; });
+    if (!bill || !bill.paidEntryId) return;
+    const idx = p.entries.findIndex(function (e) { return e.id === bill.paidEntryId; });
+    if (idx >= 0) p.entries.splice(idx, 1);
+    bill.paidEntryId = null;
+    bill.paidAt = null;
+    App.commit('Bill payment undone');
+  };
+
+  App.deleteBill = function (id) {
+    const p = App.active();
+    const bill = (p.bills || []).find(function (b) { return b.id === id; });
+    if (!bill) {
+      App.toast('That bill no longer exists.', 'error');
+      return;
+    }
+    const paid = !!bill.paidEntryId;
+    App.openConfirm({
+      title: 'Delete this bill?',
+      text: paid
+        ? 'The logged expense stays in your transactions. Only the bill itself is removed.'
+        : 'It will be removed from your bills list. Nothing is added to your transactions.',
+      preview: '<span>' + esc(bill.brief) + '</span><strong>' + money(bill.amount) + '</strong>',
+      confirmLabel: 'Delete bill',
+      onConfirm: function () {
+        const idx = p.bills.findIndex(function (b) { return b.id === id; });
+        if (idx >= 0) p.bills.splice(idx, 1);
+        App.closeModal();
+        App.commit('Bill deleted');
+      }
+    });
+  };
+
+  /* ---------------------------------------------------------
+     Scan a bill photo
+     --------------------------------------------------------- */
+  const SCAN_MAX_FILE = 15 * 1024 * 1024;
+  const SCAN_MAX_EDGE = 1600;
+  let scanToken = 0;
+  let scanBusy = false;
+
+  function scanCategories() {
+    return MW.CATEGORIES.out.map(function (c) { return { key: c.key, label: c.label }; });
+  }
+
+  function scanFail(message, preview) {
+    App.openModal(
+      '<div class="modal-head">' +
+        '<div><p class="eyebrow">Bill photo</p><h2 id="modal-title">Could not read that photo</h2></div>' +
+        '<button type="button" class="modal-close" data-action="close-modal" aria-label="Close">' + ic('x') + '</button>' +
+      '</div>' +
+      (preview ? '<img class="scan-photo" alt="Your bill photo" src="' + preview + '">' : '') +
+      '<div class="scan-note warn">' + ic('alert') + '<span>' + esc(message) + '</span></div>' +
+      '<p class="modal-note">A flat, well-lit photo with the biller name, total and due date visible works best.</p>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn ghost" data-action="open-bill-modal">Enter it manually</button>' +
+        '<span class="spacer"></span>' +
+        '<button type="button" class="btn primary" data-action="scan-bill">' + ic('camera') + 'Try again</button>' +
+      '</div>',
+      { size: 'md' }
+    );
+  }
+
+  function showScanBusy() {
+    App.openModal(
+      '<div class="modal-head">' +
+        '<div><p class="eyebrow">Bill photo</p><h2 id="modal-title">Reading your bill…</h2></div>' +
+        '<button type="button" class="modal-close" data-action="close-modal" aria-label="Cancel">' + ic('x') + '</button>' +
+      '</div>' +
+      '<div class="scan-busy">' +
+        '<span class="scan-spinner" aria-hidden="true"></span>' +
+        '<div><strong>Looking for the details</strong><small>Biller, total amount and due date.</small></div>' +
+      '</div>' +
+      '<p class="modal-note">This usually takes a few seconds. Keep the app open. The photo is sent to the AI provider only to read these details.</p>',
+      { size: 'sm' }
+    );
+  }
+
+  function loadScanImage(file) {
+    return new Promise(function (resolve, reject) {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('decode')); };
+      img.src = url;
+    });
+  }
+
+  async function prepareScan(file) {
+    const img = await loadScanImage(file);
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    if (!width || !height) throw new Error('decode');
+    const scale = Math.min(1, SCAN_MAX_EDGE / Math.max(width, height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('canvas');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+    const comma = dataUrl.indexOf(',');
+    if (comma === -1) throw new Error('canvas');
+    return { preview: dataUrl, base64: dataUrl.slice(comma + 1) };
+  }
+
+  async function requestScan(image) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(function () { controller.abort(); }, 60000);
+    try {
+      const res = await fetch(new URL('/api/extract-bill', location.origin).href, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image: image.base64,
+          mimeType: 'image/jpeg',
+          categories: scanCategories()
+        }),
+        signal: controller.signal
+      });
+      let data = {};
+      try { data = await res.json(); } catch (err) { data = {}; }
+      if (!res.ok) {
+        const error = new Error(data.error || 'The photo could not be read.');
+        error.status = res.status;
+        error.code = data.code || '';
+        throw error;
+      }
+      return data;
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        const timeout = new Error('Reading took too long. Check the connection and try again.');
+        timeout.kind = 'timeout';
+        throw timeout;
+      }
+      if (err && (err.name === 'TypeError' || /fetch/i.test(String(err.message)))) {
+        const net = new Error(location.protocol === 'file:'
+          ? 'Photo reading needs the MoneyWise server. Start it with "npm start" and open the local address.'
+          : 'Could not reach the MoneyWise server. Check that it is running and try again.');
+        net.kind = 'network';
+        throw net;
+      }
+      throw err;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  function scanMessage(err) {
+    if (!err) return 'The photo could not be read. Try again with a clearer picture.';
+    if (err.message === 'decode' || err.message === 'canvas') {
+      return 'This image could not be opened. Try a JPG or PNG photo, or take a new picture.';
+    }
+    if (err.code === 'not_configured') {
+      return 'Photo reading needs an AI key on the server. Add GEMINI_API_KEY or GROQ_API_KEY to .env.';
+    }
+    if (err.code === 'rate_limited' || err.status === 429) {
+      return 'Too many scans in a row. Wait a minute, then try again.';
+    }
+    if (err.status === 404) {
+      return 'Photo reading needs the included MoneyWise server. Start it with "npm start" and open the local address.';
+    }
+    if (err.status === 413) return 'That photo is too large. Try a smaller or lower-resolution photo.';
+    if (err.kind === 'network' || err.kind === 'timeout') return err.message;
+    return String(err.message || 'The photo could not be read. Try again with a clearer picture.');
+  }
+
+  App.openBillScan = function () {
+    const input = document.getElementById('bill-scan-input');
+    if (!input) {
+      App.toast('Photo scanning is not available here.', 'error');
+      return;
+    }
+    if (scanBusy) {
+      App.toast('Still reading the last photo…', 'info');
+      return;
+    }
+    input.value = '';
+    input.click();
+  };
+
+  App.handleBillScan = async function (file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type || '') && !/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '')) {
+      scanFail('That file is not an image. Choose a JPG, PNG or WebP photo of the bill.');
+      return;
+    }
+    if (file.size > SCAN_MAX_FILE) {
+      scanFail('That photo is too large (over 15 MB). Take a smaller photo or choose another image.');
+      return;
+    }
+
+    const token = ++scanToken;
+    scanBusy = true;
+    showScanBusy();
+
+    let prepared = null;
+    try {
+      prepared = await prepareScan(file);
+      if (token !== scanToken) return;
+      const data = await requestScan(prepared);
+      if (token !== scanToken) return;
+
+      const prefill = {
+        brief: data && typeof data.brief === 'string' ? data.brief : '',
+        amount: data && Number(data.amount) > 0 ? Number(data.amount) : '',
+        category: data && data.category ? String(data.category) : '',
+        dueDate: data && data.dueDate ? String(data.dueDate) : ''
+      };
+      const hasSomething = !!(prefill.brief || prefill.amount || prefill.category || prefill.dueDate);
+      const note = String((data && data.message) || '').slice(0, 240);
+
+      if (data && data.ok) {
+        App.closeModal();
+        App.openBillModal(prefill, {
+          prefill: true,
+          scan: { tone: 'good', message: note || 'Read from your photo. Check the details before saving.' }
+        });
+      } else if (hasSomething) {
+        App.closeModal();
+        App.openBillModal(prefill, {
+          prefill: true,
+          scan: {
+            tone: 'warn',
+            message: note || 'Only part of the bill was readable. Check the missing fields or try another photo.'
+          }
+        });
+      } else {
+        scanFail(note || 'The photo was too unclear to read. Try a sharper, well-lit picture with the whole bill in frame.', prepared.preview);
+      }
+    } catch (err) {
+      if (token !== scanToken) return;
+      scanFail(scanMessage(err), prepared ? prepared.preview : '');
+    } finally {
+      if (token === scanToken) scanBusy = false;
+    }
+  };
+
+  /* ---------------------------------------------------------
      Filters
      --------------------------------------------------------- */
   App.populateCategoryFilter = function () {

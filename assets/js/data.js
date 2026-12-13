@@ -17,6 +17,12 @@
       else App.toast('That entry no longer exists.', 'error');
     },
     'delete-entry': function (el) { App.openDeleteEntry(el.getAttribute('data-id')); },
+    'open-bill-modal': function () { App.openBillModal(); },
+    'scan-bill': function () { App.openBillScan(); },
+    'edit-bill': function (el) { App.editBill(el.getAttribute('data-id')); },
+    'pay-bill': function (el) { App.openPayBill(el.getAttribute('data-id')); },
+    'undo-bill': function (el) { App.undoBill(el.getAttribute('data-id')); },
+    'delete-bill': function (el) { App.deleteBill(el.getAttribute('data-id')); },
     'undo-delete': function () { App.restoreDeleted(); },
     'toggle-theme': function () { App.toggleTheme(); },
     profiles: function () { App.openProfilesModal(); },
@@ -100,6 +106,7 @@
     e.preventDefault();
     const kind = form.getAttribute('data-form');
     if (kind === 'entry') App.submitEntry(form);
+    else if (kind === 'bill') App.submitBill(form);
     else if (kind === 'goal') App.submitGoal(form, { inline: false });
     else if (kind === 'goal-inline') App.submitGoal(form, { inline: true });
     else if (kind === 'budget') App.submitBudget(form);
@@ -123,7 +130,7 @@
   }
 
   function onInput(e) {
-    if (e.target.id === 'f-amount') sanitizeAmount(e.target);
+    if (e.target.id === 'f-amount' || e.target.id === 'f-bill-amount') sanitizeAmount(e.target);
 
     const field = e.target.closest('.field');
     if (field) {
@@ -131,6 +138,13 @@
       const err = field.querySelector('[data-error]');
       if (err) err.textContent = '';
     }
+  }
+
+  function onChange(e) {
+    if (e.target.id !== 'bill-scan-input') return;
+    const file = e.target.files && e.target.files[0];
+    if (file && App.handleBillScan) App.handleBillScan(file);
+    e.target.value = '';
   }
 
   /* ---------------------------------------------------------
@@ -208,6 +222,7 @@
     document.addEventListener('click', onClick);
     document.addEventListener('submit', onSubmit);
     document.addEventListener('input', onInput);
+    document.addEventListener('change', onChange);
     document.addEventListener('keydown', onKeydown);
 
     App.afterNavigate = function (target) {
@@ -227,7 +242,7 @@
     // Offline support / installable app. Optional: silently skip if unsupported.
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js?v=13').catch(function () { /* ignore */ });
+        navigator.serviceWorker.register('sw.js?v=15').catch(function () { /* ignore */ });
       });
     }
   }

@@ -151,6 +151,120 @@
   App.renderTransactions = renderTxList;
 
   /* ---------------------------------------------------------
+     Bills
+     --------------------------------------------------------- */
+  function billStatus(b) {
+    if (b.paidEntryId) return { key: 'paid', label: 'Paid' };
+    const days = MW.dayDiff(MW.todayISO(), b.dueDate);
+    if (days < 0) return { key: 'overdue', label: 'Overdue ' + Math.abs(days) + 'd' };
+    if (days === 0) return { key: 'today', label: 'Due today' };
+    if (days === 1) return { key: 'soon', label: 'Due tomorrow' };
+    if (days <= 7) return { key: 'soon', label: 'In ' + days + ' days' };
+    return { key: 'upcoming', label: 'Upcoming' };
+  }
+
+  function billRow(b) {
+    const info = MW.catInfo('out', b.category);
+    const st = billStatus(b);
+    const paid = !!b.paidEntryId;
+    const main =
+      '<span class="bill-ico" style="background:' + info.color + '1f">' + info.emoji + '</span>' +
+      '<span class="bill-info">' +
+        '<strong>' + esc(b.brief) + '</strong>' +
+        '<span>' + esc(info.short) + ' · due ' + MW.fmtDate(b.dueDate) + '</span>' +
+      '</span>' +
+      '<span class="bill-side">' +
+        '<strong>' + MW.money(b.amount) + '</strong>' +
+        '<span class="bill-state ' + st.key + '">' + esc(st.label) + '</span>' +
+      '</span>';
+
+    return (
+      '<div class="bill-row' + (paid ? ' is-paid' : '') + '">' +
+        (paid
+          ? '<div class="bill-main" aria-label="' + esc(b.brief) + ' is paid">' + main + '</div>'
+          : '<button type="button" class="bill-main" data-action="pay-bill" data-id="' + b.id + '" ' +
+            'aria-label="Log ' + esc(b.brief) + ' as ' + MW.money(b.amount) + ' money out">' + main + '</button>') +
+        '<span class="bill-actions">' +
+          '<button type="button" class="tx-act" data-action="' + (paid ? 'undo-bill' : 'edit-bill') + '" data-id="' + b.id + '" ' +
+            'aria-label="' + (paid ? 'Undo payment' : 'Edit bill') + '" title="' + (paid ? 'Undo payment' : 'Edit bill') + '">' +
+            ic(paid ? 'refresh' : 'edit') + '</button>' +
+          '<button type="button" class="tx-act del" data-action="delete-bill" data-id="' + b.id + '" ' +
+            'aria-label="Delete bill" title="Delete bill">' + ic('trash') + '</button>' +
+        '</span>' +
+      '</div>'
+    );
+  }
+
+  function renderBillsPage(p) {
+    const body = $('#bills-page-body');
+    if (!body) return;
+
+    const bills = Array.isArray(p.bills) ? p.bills : [];
+    if (!bills.length) {
+      body.innerHTML = '<div class="card">' + emptyState({
+        icon: 'receipt',
+        title: 'No bills yet',
+        text: 'Add a bill with an amount, a short brief and a due date, or scan a photo with the Scan bill button above. Click it later to log the payment as money out.',
+        button: { label: 'Add your first bill', action: 'open-bill-modal', icon: 'plus' }
+      }) + '</div>';
+      return;
+    }
+
+    const today = MW.todayISO();
+    const unpaid = bills.filter(function (b) { return !b.paidEntryId; });
+    const paid = bills.filter(function (b) { return !!b.paidEntryId; });
+    const overdue = unpaid.filter(function (b) { return b.dueDate < today; });
+    const dueTotal = MW.round2(unpaid.reduce(function (s, b) { return s + b.amount; }, 0));
+    const paidTotal = MW.round2(paid.reduce(function (s, b) { return s + b.amount; }, 0));
+    const sortedUnpaid = MW.sortedBills(unpaid);
+    const sortedPaid = MW.sortedBills(paid);
+
+    const unpaidCard =
+      '<article class="card span-7">' +
+        '<header class="card-head"><div><h3>Bills to pay</h3><p>Click a bill to add the amount as money out</p></div>' +
+          '<span class="mini-pill">' + unpaid.length + ' open</span></header>' +
+        (unpaid.length
+          ? '<div class="bill-list">' + sortedUnpaid.map(billRow).join('') + '</div>'
+          : '<div class="bill-mini-empty">' + ic('check') + '<span><strong>All bills paid.</strong> Add another whenever something is due.</span></div>') +
+        '<p class="bill-help">' + ic('info') +
+          '<span>Logging a bill creates a normal money-out entry. It shows up in Transactions and counts toward your monthly budget.</span></p>' +
+      '</article>';
+
+    const paidCard =
+      '<article class="card">' +
+        '<header class="card-head"><div><h3>Paid bills</h3><p>Undo a payment any time</p></div>' +
+          '<span class="mini-pill">' + paid.length + '</span></header>' +
+        (paid.length
+          ? '<div class="bill-list">' + sortedPaid.map(billRow).join('') + '</div>'
+          : '<div class="bill-mini-empty">' + ic('receipt') + '<span>Nothing paid yet. Your logged bills will collect here.</span></div>') +
+      '</article>';
+
+    const howCard =
+      '<article class="card">' +
+        '<header class="card-head"><div><h3>How bills work</h3><p>Three quick steps</p></div></header>' +
+        '<div class="coach-list">' +
+          '<div class="coach-tip"><span class="coach-num">1</span><span><b>Add the details.</b> A short brief, the amount and the due date are all required — or scan a photo to fill them in.</span></div>' +
+          '<div class="coach-tip"><span class="coach-num">2</span><span><b>Click to pay.</b> Tapping a bill logs it as a money-out entry on the due date (or today, if it is early).</span></div>' +
+          '<div class="coach-tip"><span class="coach-num">3</span><span><b>Changed your mind?</b> Use Undo to remove the logged expense and reopen the bill.</span></div>' +
+        '</div>' +
+      '</article>';
+
+    body.innerHTML =
+      '<div class="stats-strip bills-stats">' +
+        '<div class="mini-stat"><small>Open bills</small><strong>' + unpaid.length + '</strong></div>' +
+        '<div class="mini-stat"><small>Total unpaid</small><strong>' + MW.money(dueTotal) + '</strong></div>' +
+        '<div class="mini-stat' + (overdue.length ? ' bill-stat-alert' : '') + '"><small>Overdue now</small><strong>' + overdue.length + '</strong></div>' +
+        '<div class="mini-stat"><small>Paid so far</small><strong>' + MW.money(paidTotal) + '</strong></div>' +
+      '</div>' +
+      '<div class="grid">' +
+        unpaidCard +
+        '<div class="span-5 stack">' + paidCard + howCard + '</div>' +
+      '</div>';
+  }
+
+  App.renderBillsPage = renderBillsPage;
+
+  /* ---------------------------------------------------------
      Overview
      --------------------------------------------------------- */
   function compactSpend(spend, max) {
@@ -445,12 +559,38 @@
 
     const fractions = [0.25, 0.5, 0.75, 1];
     const labels = ['First quarter', 'Halfway there', 'Almost there', 'Goal complete'];
-    const doneCount = fractions.filter(function (f) { return gp.saved >= goal.target * f; }).length;
+    const doneFlags = fractions.map(function (f) {
+      return gp.saved >= Math.round(goal.target * f);
+    });
+    const doneCount = doneFlags.filter(Boolean).length;
+
+    // Celebrate milestones that just reached their checkpoint.
+    const msKey = String(p.id || '') + '|' + goal.target + '|' + goal.date;
+    const prevMs = App._msState;
+    let justDone = [];
+    if (prevMs && prevMs.key === msKey) {
+      doneFlags.forEach(function (flag, i) {
+        if (flag && !prevMs.flags[i]) justDone.push(i);
+      });
+    }
+    if (App._msPending && App._msPending.key === msKey) {
+      App._msPending.flags.forEach(function (i) {
+        if (justDone.indexOf(i) === -1) justDone.push(i);
+      });
+    }
+    App._msState = { key: msKey, flags: doneFlags };
+    if (App.page === 'goal') {
+      App._msPending = null;
+    } else if (justDone.length) {
+      App._msPending = { key: msKey, flags: justDone.slice() };
+    }
+
     const milestones = fractions.map(function (f, i) {
       const amount = Math.round(goal.target * f);
-      const done = gp.saved >= amount;
+      const done = doneFlags[i];
       return (
-        '<div class="milestone' + (done ? ' done' : '') + '">' +
+        '<div class="milestone' + (done ? ' done' : '') +
+          (justDone.indexOf(i) !== -1 ? ' just-done' : '') + '">' +
           '<span class="ms-check">' + ic('check') + '</span>' +
           '<div class="milestone-main"><strong>' + labels[i] + '</strong>' +
             '<span>' + (i < 3 ? Math.round(f * 100) + '% of the target' : 'Full target reached') + '</span></div>' +
@@ -729,10 +869,13 @@
     $('#top-avatar').textContent = p.emoji || '😊';
     setText('#side-profile-name', p.name);
     setText('#nav-tx-count', String(p.entries.length));
+    const openBills = (p.bills || []).filter(function (b) { return !b.paidEntryId; }).length;
+    setText('#nav-bill-count', String(openBills));
     setText('#today-pill', MW.fmtDate(MW.todayISO()));
 
     renderOverview(p);
     renderTxList();
+    renderBillsPage(p);
     renderGoalPage(p);
     renderInsightsPage(p);
     renderAchievementsPage(p, badgeRes.list);

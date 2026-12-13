@@ -48,6 +48,7 @@ Students usually track money in their head, in a notes app, or not at all. Money
 - **See the whole picture** — current balance, total received, total spent, spending by category, and an 8-week money-in-vs-out trend.
 - **Set one savings goal** — a target amount and a date. MoneyWise calculates the daily amount needed and shows progress.
 - **Get plain-English alerts** — for example *"Save ₹55 a day"* or *"Food & snacks are 45% of your spending"*.
+- **Stay ahead of bills** — add an amount, a short brief and a due date, snap a photo to fill the details, then click a bill to log the payment as money out.
 - **Build the habit** — no-spend streaks, a monthly budget, 12 badges, and an AI money coach with an offline fallback.
 - **Stay in control of the data** — JSON backup download, JSON restore upload, CSV export, and a warning before anything is cleared.
 
@@ -94,7 +95,7 @@ Open `index.html` directly, or serve the folder with any static server:
 python -m http.server 8080
 ```
 
-This is enough for every mandatory feature and for the AI coach with **per-device keys** or a **shared Worker proxy**. A static host such as GitHub Pages cannot run `server.js`, so use one of those two options there.
+This is enough for every mandatory feature and for the AI coach with **per-device keys** or a **shared Worker proxy**. GitHub Pages cannot run `server.js`, so use one of those two options there. Netlify can also run the small functions in `netlify/functions`, which gives you the shared coach without a Node server — see [Deploy to Netlify](#deploy-to-netlify).
 
 **Optional — enable the AI coach in a static deployment:** open **Settings → AI coach** (gear icon) and paste a Groq key, a Gemini key, or both. Groq answers first and Gemini takes over if Groq fails. For a public deployment where every visitor should share one key set, either deploy this whole folder on Render (Option A) or deploy the optional Worker in [`docs/ai-proxy-worker.js`](docs/ai-proxy-worker.js) — see [AI money coach](#ai-money-coach).
 
@@ -197,6 +198,18 @@ See [Smart alerts](#smart-alerts) for the full list of rules.
 
 ## Bonus features
 
+### Bills tracker
+
+- Any number of one-off bills per profile, each with a **required brief, amount, category and due date**.
+- Bills page shows open bills (soonest first) with **overdue / due today / due soon / upcoming** states, plus total unpaid and paid amounts.
+- **Click a bill** to log it: the amount is added as a normal money-out entry and the bill is marked paid. Early payments are dated today; late payments keep the due date.
+- **Undo** restores the bill and removes the logged entry. Editing an open bill updates its details; deleting a paid bill leaves the transaction intact.
+- **Snap a bill photo** from the Bills page, the Add bill modal or the chat camera button. The app downscales the image, reads the biller, total, category and due date with AI vision, and opens a pre-filled Add bill form. If the photo is unclear, blurry or not a bill, a **Try again** button reopens the camera/gallery picker without losing the flow.
+- **The AI coach can see bills.** Its profile snapshot includes unpaid bills, total outstanding, overdue count and the next due dates, so questions like "What is due this week?" are answered from real data.
+- Bills are included in JSON backups and pass through the same import validation as entries.
+
+Photo reading runs through the included Node server. The browser downscales the photo to a JPEG (max 1600 px on the long edge) and posts it to `/api/extract-bill`; the server asks **Gemini Vision** first, then an optional Groq vision model (`GROQ_VISION_MODELS`), and returns `{ ok, brief, amount, category, dueDate, confidence, message }`. The image is not written to disk or stored in app data.
+
 ### Monthly spending budget
 
 - Optional soft cap per profile.
@@ -241,7 +254,7 @@ A rule-based, on-device coach generates up to four practical tips from the stude
 ### Other polish
 
 - **Light and dark themes**, remembered per browser; respects `prefers-color-scheme` on first run.
-- **Fully responsive:** sticky sidebar on desktop, 5-tab bottom bar, floating add button and bottom-sheet modals on phones.
+- **Fully responsive:** sticky sidebar on desktop, 6-tab bottom bar, floating add button and bottom-sheet modals on phones.
 - **Accessible:** skip link, semantic landmarks, visible focus states, ARIA labels, `aria-live` summaries and toasts, focus trapping in modals, Escape to close, reduced-motion support.
 - **Keyboard shortcuts:** `N` new entry, `/` search, `G` goal, `T` theme, `C` AI coach, `Esc` close modal or chat.
 - **Installable PWA** with a manifest, icon and network-first service worker. Opening `file://` skips the service worker automatically.
@@ -267,7 +280,7 @@ The floating chat button (bottom-right on desktop, bottom-left on phones), the t
 4. **Gemini fallback.** If Groq is missing, rejected, rate-limited, timed out or unavailable, the app calls `gemini-3.5-flash-lite`, then `gemini-3.6-flash`. **Live-market questions go to Gemini first**, because only it can use Google Search grounding; any sources appear as clickable links. Groq is the backup there.
 5. **Offline coach.** If every provider fails, or nothing is configured, the app answers from the student's own ledger using built-in rules and topic notes, and offers **Retry AI**.
 
-The request carries a compact snapshot of the **active profile only**: name, balance, income, spend, top categories, goal, budget, streak, and the five most recent entries. It never includes API keys, other profiles, backups, or browser data.
+The request carries a compact snapshot of the **active profile only**: name, balance, income, spend, top categories, goal, budget, streak, bills (unpaid total, overdue count and next due dates), and the five most recent entries. It never includes API keys, other profiles, backups, or browser data.
 
 ### Shared server mode (recommended for many devices)
 
@@ -279,7 +292,7 @@ npm start
 
 The server:
 
-- serves the static app and exposes `GET /api/health` and `POST /api/chat`;
+- serves the static app and exposes `GET /api/health`, `POST /api/chat` and `POST /api/extract-bill`;
 - reads `GROQ_API_KEY` and `GEMINI_API_KEY` from `.env` or the hosting provider's environment;
 - **watches `.env`** and reloads keys within about two seconds, clearing stale answers and cooldowns;
 - **queues bursts** instead of failing: 6 requests run at once and up to 120 wait (`AI_MAX_CONCURRENCY`, `AI_MAX_QUEUE`);
@@ -506,6 +519,18 @@ Storage key: `moneywise.state.v1`
           "createdAt": 1796600000000
         }
       ],
+      "bills": [
+        {
+          "id": "b1abcxyz",
+          "brief": "Mobile recharge",
+          "amount": 199,
+          "category": "mobile",
+          "dueDate": "2026-12-14",
+          "createdAt": 1796500000000,
+          "paidEntryId": null,
+          "paidAt": null
+        }
+      ],
       "goal": {
         "name": "Wireless headphones",
         "target": 2000,
@@ -525,7 +550,8 @@ Storage key: `moneywise.state.v1`
 - Dates are local `YYYY-MM-DD` strings, never UTC-shifted.
 - Amounts are positive numbers rounded to 2 decimals.
 - `goal` and `budget` may be `null`.
-- Imported data passes through `normalizeState`, which drops invalid entries, clamps profiles to 8, and caps string/array sizes.
+- `bills` stores one-off bills. `paidEntryId` points at the money-out entry created when the bill was logged; `paidAt` records when.
+- Imported data passes through `normalizeState`, which drops invalid entries and bills, clamps profiles to 8, and caps string/array sizes.
 - If storage is unreadable or corrupt, the app starts fresh and offers to import a backup instead of crashing.
 
 **Categories**
@@ -543,6 +569,10 @@ Storage key: `moneywise.state.v1`
 | Category | Required; must belong to the selected direction |
 | Date | Required; real date; not in the future; not before 2000-01-01 |
 | Note | Optional; trimmed; max 80 characters |
+| Bill brief | Required; trimmed; max 60 characters |
+| Bill amount | Required; positive number, same rules as an entry amount |
+| Bill category | Required; must be a money-out category |
+| Bill due date | Required; real date; not before 2000-01-01 |
 | Goal name | Optional label, max 40 characters |
 | Goal target | Required; positive number |
 | Goal date | Required; valid date |
@@ -567,10 +597,10 @@ Runtime:
 | **Google Fonts — Plus Jakarta Sans** | Brand and UI typeface |
 | **Intl.NumberFormat (`en-IN`)** | Indian rupee grouping and formatting |
 | **Hand-written SVG** | Icon sprite, donut, bar chart, sparkline, progress rings, heatmap |
-| **Groq API** (optional) | Primary AI chat provider (`openai/gpt-oss-120b`, then `openai/gpt-oss-20b`) |
-| **Google Gemini API** (optional) | Fallback AI provider, including Google Search grounding for live questions |
-| **Node.js 18+ `http` / `fs`** (optional) | `server.js`: static hosting, `/api/chat` proxy, `.env` loader, queue, cache, rate limiting — no npm packages |
-| **Fetch API + AbortController** | AI requests, 18-second provider / 45-second server timeouts, cancellation |
+| **Groq API** (optional) | Primary AI chat provider (`openai/gpt-oss-120b`, then `openai/gpt-oss-20b`) and optional bill-photo vision fallback (`GROQ_VISION_MODELS`) |
+| **Google Gemini API** (optional) | Fallback AI provider, Google Search grounding for live questions, and primary bill-photo vision reader |
+| **Node.js 18+ `http` / `fs`** (optional) | `server.js`: static hosting, `/api/chat` proxy, `/api/extract-bill` vision proxy, `.env` loader, queue, cache, rate limiting — no npm packages |
+| **Fetch API + AbortController** | AI requests, 18-second provider / 45-second chat-server / 60-second photo-scan timeouts, cancellation |
 | **Cloudflare Workers** (optional) | Shared-key proxy in `docs/ai-proxy-worker.js` for static sites such as GitHub Pages |
 | **Render** (optional) | One-click host for the Node server; `render.yaml` blueprint |
 | **Web App Manifest** | Installable app metadata, icon, theme colour |
@@ -600,10 +630,18 @@ MONEY WISELY/
 ├── index.html                 # App shell, pages, icon sprite, script order
 ├── manifest.webmanifest       # PWA metadata
 ├── sw.js                      # Network-first service worker
-├── server.js                  # Optional Node server: static files + /api/chat + .env
+├── server.js                  # Optional Node server: static files + /api/chat + /api/extract-bill + .env
 ├── package.json               # npm start -> node server.js (no dependencies)
 ├── .env.example               # Key template (copy to .env)
 ├── render.yaml                # One-click Render blueprint
+├── netlify.toml               # Netlify config: static publish + /api redirects + cache headers
+├── netlify/
+│   ├── functions/             # Small serverless handlers (no dependencies)
+│   │   ├── health.mjs         #   GET  /api/health
+│   │   ├── chat.mjs           #   POST /api/chat
+│   │   └── extract-bill.mjs   #   POST /api/extract-bill
+│   └── lib/
+│       └── ai.mjs             #   Groq → Gemini helpers, vision, validation
 ├── .gitignore                 # Keeps .env, node_modules and OS files out of git
 ├── README.md
 ├── assets/
@@ -615,7 +653,7 @@ MONEY WISELY/
 │       ├── charts.js          # SVG donut, bars, sparkline, gauge, heatmap
 │       ├── ui.js              # Shared UI state, theme, routing, modals, toasts, download, confetti
 │       ├── render.js          # Page rendering (state in, HTML out)
-│       ├── actions.js         # Entry/goal/budget forms, validation, filters, delete/undo
+│       ├── actions.js         # Entry/goal/budget/bill forms, photo scan, validation, filters, delete/undo
 │       ├── profiles.js        # Welcome, profiles, settings, backup/import/reset
 │       ├── chat.js            # AI engine: server/proxy/keys, Groq → Gemini → offline, cache
 │       ├── chat-ui.js         # Chat panel, markdown-lite, history, quick prompts
@@ -629,6 +667,37 @@ MONEY WISELY/
 `.env` holds your real keys and is **gitignored**. Only `.env.example` is committed.
 
 Scripts are plain `<script>` files in dependency order rather than ES modules, so the app also works when opened directly with `file://`.
+
+---
+
+## Deploy to Netlify
+
+Netlify is the simplest host for this project: the app is static, and three small files in `netlify/functions` keep the AI keys on the server. There is no build step, no `npm install`, and no database.
+
+1. Push this folder to a repository (private is fine — Netlify connects through the GitHub app).
+2. In Netlify: **Add new site → Import an existing project**, then pick the repository.
+3. Build command: leave **empty**. Publish directory: `.` — both are already set in `netlify.toml`.
+4. Open **Site configuration → Environment variables** and add:
+   - `GROQ_API_KEY` — primary provider
+   - `GEMINI_API_KEY` — fallback and bill photo reading
+5. Deploy and open the site. **Settings → AI coach** should read *Server · Groq → Gemini*, and no visitor needs to paste a key.
+
+What runs where:
+
+| URL | Handler | Notes |
+|---|---|---|
+| `/`, `/assets/*` | static files | free, cached by the service worker |
+| `/api/health` | `netlify/functions/health.mjs` | lets the app detect the shared coach |
+| `/api/chat` | `netlify/functions/chat.mjs` | Groq first, Gemini fallback, Gemini Search for live market questions |
+| `/api/extract-bill` | `netlify/functions/extract-bill.mjs` | Gemini Vision, then Groq Vision |
+
+Good to know:
+
+- Netlify's free plan stops a function at about 10 seconds, so each request gets an 8–9 second budget per provider before the fallback runs. Normal answers arrive in under a second.
+- With no keys the site still works: the coach drops to offline mode and **Settings → AI coach** offers per-device keys or a shared proxy URL.
+- `server.js`, `package.json` and `render.yaml` are only for the optional Node/Render setup; Netlify ignores them.
+- If you rename a function file, update the matching `[[redirects]]` entry in `netlify.toml`.
+- Function logs are in **Netlify → Functions → (name) → Logs**; environment variable changes apply on the next deploy.
 
 ---
 
@@ -654,10 +723,11 @@ GitHub Pages serves only static files, so pick one:
 - **Per-device keys:** each visitor opens **Settings → AI coach** and pastes a Groq/Gemini key. Nothing is committed; the key stays in their browser.
 - **Worker proxy:** deploy [`docs/ai-proxy-worker.js`](docs/ai-proxy-worker.js) and paste its URL into the same panel once per device.
 - **Whole app on Render:** deploy this repository with [`render.yaml`](render.yaml). The live URL then includes the server and the AI, and every device works with no setup. This is the closest match to "open the link and it just works".
+- **Netlify:** deploy the folder as described in [Deploy to Netlify](#deploy-to-netlify). The static site plus the three functions keep the keys server-side, so the link also works with no setup.
 
 ### Updating a deployed version
 
-The service worker is network-first, so a new deployment is picked up when online. If you make breaking asset changes, bump the `?v=` query strings in `index.html` and the cache name in `sw.js` (currently `moneywise-v13`) so old caches are discarded.
+The service worker is network-first, so a new deployment is picked up when online. If you make breaking asset changes, bump the `?v=` query strings in `index.html` and the cache name in `sw.js` (currently `moneywise-v16`) so old caches are discarded.
 
 ---
 
@@ -701,11 +771,21 @@ Verified on desktop (1280 px) and mobile (390 px):
 | 32 | Edit `.env` while the server runs | ✅ `/api/health` flips to configured within ~2 s; no restart |
 | 33 | Private files | ✅ `/.env`, `/server.js` and `/package.json` return `404` |
 | 34 | API validation and rate limit | ✅ Bad JSON `400`, `GET` `405`, `OPTIONS` `204`; with `AI_RATE_LIMIT=2`, the third request returns `429` |
-| 35 | Service worker and the API | ✅ `/api/*` bypasses the cache; v13 assets load after reload |
+| 35 | Service worker and the API | ✅ `/api/*` bypasses the cache; v16 assets load after reload |
 | 36 | Real keys in `.env`, server page | ✅ `openai/gpt-oss-120b` answer with live profile numbers; Settings shows only **Test connection**, no key fields |
 | 37 | Retired model handled | ✅ Groq 404 on an old model list no longer breaks the coach; current models answer or fall through to the next provider |
+| 38 | Add a bill with a brief, amount, category and due date | ✅ Appears in Bills with overdue / due states; nav count updates |
+| 39 | Submit a bill with missing fields | ✅ Inline required-field errors; modal stays open |
+| 40 | Click a bill, then Undo | ✅ Money-out entry added and bill marked paid; Undo restores both |
+| 41 | Bills in the AI coach context | ✅ Snapshot includes unpaid total, overdue count and next due dates |
+| 42 | Ask "Which bills are due soon and how much do I owe?" | ✅ Answer used Notebook set ₹240 and Mobile recharge ₹199; no invented bills |
+| 43 | Scan a clear bill photo | ✅ Gemini Vision read the biller, ₹845.50, due date and category; pre-filled form opened |
+| 44 | Scan a blurry/unreadable photo | ✅ "Could not read that photo" with **Try again** and **Enter it manually** |
+| 45 | Click **Try again** after a failed scan | ✅ Camera/gallery picker reopened without losing the retry flow |
+| 46 | Pre-filled scan form and normal Add bill | ✅ Scan opened with all four fields; manual Add still saved and appeared in Bills |
+| 47 | `/api/extract-bill` validation | ✅ `GET` `405`, missing image `400`; a real key returned the extracted fields |
 
-The sample profile starts with **17 entries** across 36 days, a ₹2,000 goal 20 days out, and a ₹3,000 monthly budget. Achievements start at 6/12.
+The sample profile starts with **17 entries** across 36 days, a ₹2,000 goal 20 days out, a ₹3,000 monthly budget, and two sample bills. Achievements start at 6/12.
 
 ---
 
@@ -731,9 +811,10 @@ Target length: **2 minutes 45 seconds**.
 
 ## Privacy & limitations
 
-- **No account, no analytics, no tracking.** Records stay in the browser except when the user explicitly downloads a backup/CSV **or sends a chat question**. A chat question includes a small snapshot of the active profile and is sent to the selected AI provider, or to your proxy/server. Nothing is sent until the user presses Send.
+- **No account, no analytics, no tracking.** Records stay in the browser except when the user explicitly downloads a backup/CSV, **sends a chat question**, or **chooses a bill photo to scan**. A chat question includes a small snapshot of the active profile and is sent to the selected AI provider, or to your proxy/server. Nothing is sent until the user presses Send or picks a photo.
+- **Bill photos are transient.** The browser downscales the chosen image and sends it to `/api/extract-bill` only to read the details. The server does not write the image to disk or log it; it forwards the compressed image to Gemini (or the optional Groq vision model) and returns the extracted fields. The image is not added to app state or backups.
 - **AI keys are device-local unless you choose a shared mode.** Per-device keys live under `moneywise.ai.v1`, are never added to app state, and are **not included in JSON backups**. With the included server, keys live in `.env` or the host's environment and never reach the browser. A shared proxy keeps keys server-side too.
-- **The optional Node server and Cloudflare Worker** receive the chat payload (`system`, `messages`, `live`, `maxTokens`) and forward it to Groq/Gemini. The server logs only the provider, model, latency and IP — not the question, the answer or the keys. The Worker follows the same rule. CORS can be restricted with `ALLOWED_ORIGIN`.
+- **The optional Node server and Cloudflare Worker** receive the chat payload (`system`, `messages`, `live`, `maxTokens`) and forward it to Groq/Gemini. The server logs only the provider, model, latency and IP — not the question, the answer, the photo or the keys. The Worker follows the same rule. CORS can be restricted with `ALLOWED_ORIGIN`.
 - **The Google Fonts request** is the only required external network call. AI calls happen only after a chat message. The app falls back to system fonts and the offline coach if either is blocked. Self-host the font file for a fully offline build.
 - **Data is origin-scoped.** `file://`, `localhost`, and GitHub Pages each have separate storage.
 - **No encryption at rest.** Anyone with access to the browser profile can read the data. Do not store sensitive financial information on a shared device.

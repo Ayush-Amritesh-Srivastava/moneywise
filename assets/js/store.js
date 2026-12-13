@@ -178,6 +178,7 @@
       emoji: emoji || '😊',
       createdAt: Date.now(),
       entries: [],
+      bills: [],
       goal: null,
       budget: null,
       unlocked: []
@@ -213,6 +214,26 @@
     };
   }
 
+  function normalizeBill(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const brief = String(raw.brief == null ? '' : raw.brief).trim().slice(0, 60);
+    if (!brief) return null;
+    const amount = round2(Number(raw.amount));
+    if (!isFinite(amount) || amount <= 0 || amount > MAX_AMOUNT) return null;
+    if (!isValidISODate(raw.dueDate)) return null;
+    const keys = CATEGORIES.out.map((c) => c.key);
+    return {
+      id: typeof raw.id === 'string' && raw.id ? raw.id.slice(0, 60) : uid('b'),
+      brief: brief,
+      amount: amount,
+      category: keys.indexOf(raw.category) >= 0 ? raw.category : keys[keys.length - 1],
+      dueDate: raw.dueDate,
+      createdAt: Number(raw.createdAt) || Date.now(),
+      paidEntryId: typeof raw.paidEntryId === 'string' && raw.paidEntryId ? raw.paidEntryId.slice(0, 60) : null,
+      paidAt: Number(raw.paidAt) || null
+    };
+  }
+
   function normalizeGoal(raw) {
     if (!raw || !isFinite(Number(raw.target)) || Number(raw.target) <= 0) return null;
     if (!isValidISODate(raw.date)) return null;
@@ -233,6 +254,7 @@
     p.id = typeof raw.id === 'string' && raw.id ? raw.id.slice(0, 60) : p.id;
     p.createdAt = Number(raw.createdAt) || Date.now();
     p.entries = Array.isArray(raw.entries) ? raw.entries.map(normalizeEntry).filter(Boolean) : [];
+    p.bills = Array.isArray(raw.bills) ? raw.bills.map(normalizeBill).filter(Boolean) : [];
     p.goal = normalizeGoal(raw.goal);
     p.budget = isFinite(Number(raw.budget)) && Number(raw.budget) > 0 ? round2(Number(raw.budget)) : null;
     p.unlocked = Array.isArray(raw.unlocked) ? raw.unlocked.filter((x) => typeof x === 'string') : [];
@@ -298,6 +320,18 @@
   function sortedEntries(entries) {
     return entries.slice().sort((a, b) => {
       if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+  }
+
+  /** Open bills first (soonest due), then paid bills (most recently paid). */
+  function sortedBills(bills) {
+    return bills.slice().sort((a, b) => {
+      const aPaid = a.paidEntryId ? 1 : 0;
+      const bPaid = b.paidEntryId ? 1 : 0;
+      if (aPaid !== bPaid) return aPaid - bPaid;
+      if (aPaid) return (b.paidAt || 0) - (a.paidAt || 0);
+      if (a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
   }
@@ -943,6 +977,22 @@
       date: d(20),
       createdAt: Date.now()
     };
+    p.bills = [
+      normalizeBill({
+        brief: 'Mobile recharge',
+        amount: 199,
+        category: 'mobile',
+        dueDate: d(3),
+        createdAt: Date.now()
+      }),
+      normalizeBill({
+        brief: 'Notebook set',
+        amount: 240,
+        category: 'books',
+        dueDate: d(-2),
+        createdAt: Date.now()
+      })
+    ].filter(Boolean);
     p.budget = 3000;
     p.unlocked = [];
     return p;
@@ -964,12 +1014,14 @@
     emptyState: emptyState,
     normalizeState: normalizeState,
     normalizeEntry: normalizeEntry,
+    normalizeBill: normalizeBill,
     newProfile: newProfile,
     sampleProfile: sampleProfile,
 
     // selectors
     activeProfile: activeProfile,
     sortedEntries: sortedEntries,
+    sortedBills: sortedBills,
     totals: totals,
     entriesInRange: entriesInRange,
     sumRange: sumRange,
