@@ -221,7 +221,7 @@
 
     const unpaidCard =
       '<article class="card span-7">' +
-        '<header class="card-head"><div><h3>Bills to pay</h3><p>Click a bill to add the amount as money out</p></div>' +
+        '<header class="card-head"><div><h2>Bills to pay</h2><p>Click a bill to add the amount as money out</p></div>' +
           '<span class="mini-pill">' + unpaid.length + ' open</span></header>' +
         (unpaid.length
           ? '<div class="bill-list">' + sortedUnpaid.map(billRow).join('') + '</div>'
@@ -232,7 +232,7 @@
 
     const paidCard =
       '<article class="card">' +
-        '<header class="card-head"><div><h3>Paid bills</h3><p>Undo a payment any time</p></div>' +
+        '<header class="card-head"><div><h2>Paid bills</h2><p>Undo a payment any time</p></div>' +
           '<span class="mini-pill">' + paid.length + '</span></header>' +
         (paid.length
           ? '<div class="bill-list">' + sortedPaid.map(billRow).join('') + '</div>'
@@ -241,7 +241,7 @@
 
     const howCard =
       '<article class="card">' +
-        '<header class="card-head"><div><h3>How bills work</h3><p>Three quick steps</p></div></header>' +
+        '<header class="card-head"><div><h2>How bills work</h2><p>Three quick steps</p></div></header>' +
         '<div class="coach-list">' +
           '<div class="coach-tip"><span class="coach-num">1</span><span><b>Add the details.</b> A short brief, the amount and the due date are all required — or scan a photo to fill them in.</span></div>' +
           '<div class="coach-tip"><span class="coach-num">2</span><span><b>Click to pay.</b> Tapping a bill logs it as a money-out entry on the due date (or today, if it is early).</span></div>' +
@@ -308,7 +308,7 @@
     const gp = MW.goalProgress(p);
     const head =
       '<header class="card-head">' +
-        '<div><h3>Savings goal</h3><p>' + (gp ? 'Your progress so far' : 'Nothing set yet') + '</p></div>' +
+        '<div><h2>Savings goal</h2><p>' + (gp ? 'Your progress so far' : 'Nothing set yet') + '</p></div>' +
         '<button class="link" type="button" data-page="goal">' + (gp ? 'Details' : 'Set up') + ' ' + ic('chevron') + '</button>' +
       '</header>';
 
@@ -608,7 +608,7 @@
       const budgetLeft = MW.round2(p.budget - monthSpent);
       budgetCard =
         '<article class="card">' +
-          '<header class="card-head"><div><h3>Monthly budget</h3><p>This calendar month</p></div>' +
+          '<header class="card-head"><div><h2>Monthly budget</h2><p>This calendar month</p></div>' +
             '<button class="link" type="button" data-action="open-budget-modal">Edit ' + ic('chevron') + '</button></header>' +
           '<div class="budget-line"><strong>' + MW.money(monthSpent) + '</strong><span>of ' + MW.money(p.budget) + '</span></div>' +
           '<div class="progress ' + (budgetPct >= 100 ? 'danger' : budgetPct >= 80 ? 'warn' : '') + '" style="margin-top:10px">' +
@@ -625,7 +625,7 @@
     } else {
       budgetCard =
         '<article class="card">' +
-          '<header class="card-head"><div><h3>Monthly budget</h3><p>Optional, but useful</p></div></header>' +
+          '<header class="card-head"><div><h2>Monthly budget</h2><p>Optional, but useful</p></div></header>' +
           '<p class="stat-note" style="margin-bottom:12px">Set a soft cap for the month. We will show how much is left and warn you before it runs out.</p>' +
           '<button class="btn ghost sm" type="button" data-action="open-budget-modal">' + ic('plus') + 'Add a monthly budget</button>' +
         '</article>';
@@ -660,7 +660,7 @@
         '</article>' +
         '<div class="span-5 stack">' +
           '<article class="card">' +
-            '<header class="card-head"><div><h3>Milestones</h3><p>Four checkpoints to celebrate</p></div>' +
+            '<header class="card-head"><div><h2>Milestones</h2><p>Four checkpoints to celebrate</p></div>' +
               '<span class="mini-pill">' + doneCount + ' / 4</span></header>' +
             '<div class="milestones">' + milestones + '</div>' +
           '</article>' +
@@ -714,7 +714,7 @@
     }
     const compareCard =
       '<article class="card">' +
-        '<header class="card-head"><div><h3>This week vs last week</h3><p>Spending, last 7 days</p></div></header>' +
+        '<header class="card-head"><div><h2>This week vs last week</h2><p>Spending, last 7 days</p></div></header>' +
         '<div class="compare">' +
           '<div class="compare-row"><span class="compare-label">This week</span>' +
             '<span class="compare-track"><span style="width:' + ((thisWeek / compareMax) * 100).toFixed(1) + '%;background:var(--brand)"></span></span>' +
@@ -728,7 +728,7 @@
 
     const catCard =
       '<article class="card span-7">' +
-        '<header class="card-head"><div><h3>Spending by category</h3><p>All time · ' + MW.money(totalSpend) + ' spent</p></div></header>' +
+        '<header class="card-head"><div><h2>Spending by category</h2><p>All time · ' + MW.money(totalSpend) + ' spent</p></div></header>' +
         (spend.length
           ? '<div class="cat-rows">' + spend.slice(0, 7).map(function (c) {
               return '<button type="button" class="cat-row" data-action="jump-category" data-cat="' + c.key + '">' +
@@ -746,7 +746,7 @@
     const streak = MW.streaks(p.entries);
     const streakCard =
       '<article class="card span-5">' +
-        '<header class="card-head"><div><h3>No-spend days</h3><p>Last 4 weeks</p></div>' +
+        '<header class="card-head"><div><h2>No-spend days</h2><p>Last 4 weeks</p></div>' +
           '<span class="mini-pill">Best ' + streak.best + ' days</span></header>' +
         '<div class="streak-box">' +
           '<span class="streak-flame">' + ic('flame') + '</span>' +
@@ -764,7 +764,7 @@
     body.innerHTML =
       '<div class="grid">' +
         '<article class="card span-7">' +
-          '<header class="card-head"><div><h3>Alerts, right now</h3><p>Recalculated from your records</p></div>' +
+          '<header class="card-head"><div><h2>Alerts, right now</h2><p>Recalculated from your records</p></div>' +
             '<span class="live-pill"><i></i>Live</span></header>' +
           '<div class="insight-stack">' + insights.map(function (ins) { return insightCard(ins); }).join('') + '</div>' +
         '</article>' +
@@ -846,7 +846,7 @@
       '</div>' +
       '<div class="grid">' +
         '<article class="card span-12">' +
-          '<header class="card-head"><div><h3>Badge collection</h3><p>Earned automatically as you log and save</p></div>' +
+          '<header class="card-head"><div><h2>Badge collection</h2><p>Earned automatically as you log and save</p></div>' +
             '<span class="mini-pill">' + unlockedCount + ' / ' + badges.length + '</span></header>' +
           '<div class="badge-grid">' + badgeGrid + '</div>' +
         '</article>' +
