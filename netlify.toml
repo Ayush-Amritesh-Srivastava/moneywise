@@ -55,29 +55,35 @@
 [[redirects]]
   from = "/.env"
   to = "/"
+  force = true
   status = 404
 
 [[redirects]]
   from = "/server.js"
   to = "/"
+  force = true
   status = 404
 
 [[redirects]]
   from = "/package.json"
   to = "/"
+  force = true
   status = 404
 
 [[redirects]]
   from = "/package-lock.json"
   to = "/"
+  force = true
   status = 404
 
 [[redirects]]
   from = "/render.yaml"
   to = "/"
+  force = true
   status = 404
 
 [[redirects]]
   from = "/netlify/*"
   to = "/"
+  force = true
   status = 404
